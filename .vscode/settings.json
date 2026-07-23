@@ -1,0 +1,12 @@
+{
+    "sqltools.useNodeRuntime": true,
+    "sqltools.connections": [
+        {
+            "previewLimit": 50,
+            "driver": "SQLite",
+            "database": "${workspaceFolder:seekCustomerV2}/data/seek.db",
+            "name": "seek"
+        }
+    ],
+    "java.configuration.updateBuildConfiguration": "automatic"
+}
