@@ -3,3 +3,12 @@ data/
 *.db
 .env
 screenshots/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+*.aab
+public/icons/*.png
+server.log
+dist/
