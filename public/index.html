@@ -360,6 +360,53 @@
     @keyframes msgIn { from{opacity:0;transform:translateY(10px);} to{opacity:1;transform:translateY(0);} }
     .onboard-msg-ai { align-self:flex-start; }
     .onboard-msg-user { align-self:flex-end; flex-direction:row-reverse; }
+    /* ======== Template Pills ======== */
+    .templ-filter-btn { background:transparent; border:1px solid var(--border); color:var(--text2); padding:4px 14px; font-size:13px; cursor:pointer; transition:var(--transition); }
+    .templ-filter-btn:hover { border-color:var(--accent); color:var(--text); }
+    .templ-filter-btn.active { background:rgba(0,212,170,0.1); border-color:var(--accent); color:var(--accent); }
+    .btn-group .templ-filter-btn:first-child { border-radius:8px 0 0 8px; }
+    .btn-group .templ-filter-btn:last-child { border-radius:0 8px 8px 0; }
+    .btn-group .templ-filter-btn:not(:first-child):not(:last-child) { border-radius:0; }
+
+    /* ======== Login Page ======== */
+    .login-page { position:fixed; top:0; left:0; width:100vw; height:100vh; z-index:9999;
+      display:flex; align-items:center; justify-content:center;
+      background: linear-gradient(135deg, #0b0f1e 0%, #10172d 50%, #0a0e1a 100%);
+    }
+    .login-page.hidden { display:none; }
+    .login-bg { position:absolute; width:100%;height:100%;overflow:hidden;pointer-events:none; }
+    .login-bg::before { content:''; position:absolute; width:600px;height:600px;border-radius:50%;
+      background:radial-gradient(circle,rgba(0,212,170,0.08),transparent 70%); top:-200px;right:-100px; }
+    .login-bg::after { content:''; position:absolute; width:500px;height:500px;border-radius:50%;
+      background:radial-gradient(circle,rgba(99,102,241,0.06),transparent 70%); bottom:-150px;left:-100px; }
+    .login-card { position:relative; width:420px; max-width:92vw; padding:48px 40px 36px;
+      background:rgba(18,25,55,0.85); border:1px solid var(--border); border-radius:20px;
+      backdrop-filter:blur(20px); box-shadow:0 0 60px rgba(0,0,0,0.3);
+    }
+    .login-logo { text-align:center; margin-bottom:32px; }
+    .login-logo-icon { font-size:48px; margin-bottom:8px; }
+    .login-logo-text { font-size:22px; font-weight:700; background:linear-gradient(135deg,var(--accent),#0ea5e9); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+    .login-logo-sub { font-size:13px; color:var(--text-muted); margin-top:4px; }
+    .login-tabs { display:flex; gap:0; margin-bottom:28px; border-radius:12px; overflow:hidden;
+      background:rgba(255,255,255,0.04); border:1px solid var(--border); }
+    .login-tab { flex:1; padding:10px; text-align:center; font-size:14px; font-weight:500;
+      color:var(--text-muted); border:none; background:transparent; cursor:pointer; transition:all 0.25s; }
+    .login-tab.active { background:rgba(0,212,170,0.12); color:var(--accent); }
+    .login-tab:hover:not(.active) { color:var(--text2); }
+    .login-field { position:relative; margin-bottom:16px; }
+    .login-field i { position:absolute; left:14px; top:50%; transform:translateY(-50%); color:var(--text-muted); font-size:16px; }
+    .login-input { width:100%; padding:12px 14px 12px 40px; border-radius:12px; border:1px solid var(--border);
+      background:rgba(255,255,255,0.04); color:var(--text); font-size:14px; outline:none; transition:all 0.25s; }
+    .login-input:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(0,212,170,0.1); }
+    .login-input::placeholder { color:var(--text-muted); }
+    .login-error { font-size:13px; color:var(--danger); margin-bottom:12px; min-height:0; display:none; }
+    .login-btn { width:100%; padding:12px; border-radius:12px; border:none; font-size:15px; font-weight:600;
+      background:linear-gradient(135deg,var(--accent),#0ea5e9); color:#fff; cursor:pointer; transition:all 0.25s; }
+    .login-btn:hover { transform:translateY(-1px); box-shadow:0 4px 20px rgba(0,212,170,0.3); }
+    .login-btn-secondary { background:linear-gradient(135deg,var(--accent2),#a855f7); }
+    .login-btn-secondary:hover { box-shadow:0 4px 20px rgba(99,102,241,0.3); }
+    .login-footer { text-align:center; margin-top:20px; padding-top:16px; border-top:1px solid var(--border); }
+
     .onboard-msg-avatar { width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg, var(--accent), #0ea5e9); display:flex;align-items:center;justify-content:center;font-size:14px;color:#fff;flex-shrink:0; }
     .onboard-msg-user .onboard-msg-avatar { background:linear-gradient(135deg, var(--accent2), #a855f7); }
     .onboard-msg-bubble { padding:10px 14px; border-radius:14px; font-size:14px; line-height:1.6; }
@@ -398,6 +445,65 @@
 </head>
 <body>
 
+<!-- ============ Login Page（全屏覆盖） ============ -->
+<div class="login-page" id="loginPage">
+  <div class="login-bg"></div>
+  <div class="login-card">
+    <!-- Logo -->
+    <div class="login-logo">
+      <div class="login-logo-icon">🔍</div>
+      <div class="login-logo-text">SeekCustomer</div>
+      <div class="login-logo-sub">AI 智能获客平台</div>
+    </div>
+
+    <!-- Tab: 登录 / 注册 -->
+    <div class="login-tabs">
+      <button class="login-tab active" id="loginTabLogin" onclick="switchLoginTab('login')">登录</button>
+      <button class="login-tab" id="loginTabRegister" onclick="switchLoginTab('register')">注册</button>
+    </div>
+
+    <!-- 登录表单 -->
+    <div id="loginFormPanel">
+      <div class="login-field">
+        <i class="bi bi-person"></i>
+        <input type="text" class="login-input" id="loginUsername" placeholder="用户名" autocomplete="username">
+      </div>
+      <div class="login-field">
+        <i class="bi bi-lock"></i>
+        <input type="password" class="login-input" id="loginPassword" placeholder="密码" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
+      </div>
+      <div class="login-error" id="loginError"></div>
+      <button class="login-btn" onclick="doLogin()"><i class="bi bi-box-arrow-in-right me-1"></i> 登录</button>
+    </div>
+
+    <!-- 注册表单 -->
+    <div id="registerFormPanel" style="display:none;">
+      <div class="login-field">
+        <i class="bi bi-person"></i>
+        <input type="text" class="login-input" id="regUsername" placeholder="用户名（3-20个字符）" autocomplete="off">
+      </div>
+      <div class="login-field">
+        <i class="bi bi-card-text"></i>
+        <input type="text" class="login-input" id="regNickname" placeholder="昵称（选填）" autocomplete="off">
+      </div>
+      <div class="login-field">
+        <i class="bi bi-envelope"></i>
+        <input type="email" class="login-input" id="regEmail" placeholder="邮箱（选填）" autocomplete="off">
+      </div>
+      <div class="login-field">
+        <i class="bi bi-lock"></i>
+        <input type="password" class="login-input" id="regPassword" placeholder="密码（不少于6位）" autocomplete="new-password" onkeydown="if(event.key==='Enter')doRegister()">
+      </div>
+      <div class="login-error" id="registerError"></div>
+      <button class="login-btn login-btn-secondary" onclick="doRegister()"><i class="bi bi-person-plus me-1"></i> 注册</button>
+    </div>
+
+    <div class="login-footer">
+      <span style="font-size:12px;color:var(--text-muted);">演示账号：admin / admin123</span>
+    </div>
+  </div>
+</div>
+
 <!-- Sidebar -->
 <div class="sidebar" id="sidebar">
   <div class="sidebar-brand">
@@ -407,7 +513,7 @@
       <div class="logo-ver">V2</div>
     </div>
     <div style="margin-left:auto;display:flex;align-items:center;gap:4px;">
-      <div id="sidebarUserBtn" onclick="showLoginModal()" style="width:32px;height:32px;border-radius:50%;background:rgba(255,255,255,0.08);display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:14px;color:var(--text-muted);transition:var(--transition);" title="登录/注册">
+      <div id="sidebarUserBtn" onclick="switchPage('account')" style="width:32px;height:32px;border-radius:50%;background:rgba(255,255,255,0.08);display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:14px;color:var(--text-muted);transition:var(--transition);" title="账号管理">
         <i class="bi bi-person"></i>
       </div>
     </div>
@@ -415,10 +521,10 @@
   <div class="sidebar-nav">
     <div class="sidebar-section">主菜单</div>
     <a class="nav-item active" data-page="dashboard" onclick="switchPage('dashboard')">
-      <i class="bi bi-speedometer2"></i> 仪表盘
+      <i class="bi bi-speedometer2"></i> 平台概况
     </a>
     <a class="nav-item" data-page="onboard" onclick="switchPage('onboard')">
-      <i class="bi bi-robot"></i> AI 引导
+      <i class="bi bi-robot"></i> AI 获客
     </a>
     <a class="nav-item" data-page="account" onclick="switchPage('account')">
       <i class="bi bi-person-circle"></i> 账号管理
@@ -466,8 +572,9 @@
 
   <!-- ============ Dashboard ============ -->
   <div class="page" id="page-dashboard">
+
     <div class="page-header">
-      <h2><i class="bi bi-speedometer2"></i>仪表盘</h2>
+      <h2><i class="bi bi-speedometer2"></i>平台概况</h2>
       <span style="color:var(--text-muted);font-size:13px;" id="currentTime"></span>
     </div>
     <div class="row g-3" id="statsRow">
@@ -605,6 +712,7 @@
         </table>
       </div>
     </div>
+    <nav class="mt-3" id="keywordPagination"><ul class="pagination justify-content-center pagination-sm"></ul></nav>
   </div>
 
   <!-- ============ Videos Page ============ -->
@@ -629,9 +737,17 @@
   <div class="page d-none" id="page-templates">
     <div class="page-header">
       <h2><i class="bi bi-chat-dots"></i>评论 / 回复模板</h2>
-      <button class="btn btn-accent" onclick="showAddTemplateModal()"><i class="bi bi-plus-lg me-1"></i> 添加模板</button>
+      <div class="d-flex gap-2">
+        <div class="btn-group btn-group-sm">
+          <button class="btn btn-sm templ-filter-btn active" data-type="" onclick="switchTemplateFilter('')">全部</button>
+          <button class="btn btn-sm templ-filter-btn" data-type="comment" onclick="switchTemplateFilter('comment')">💬 评论</button>
+          <button class="btn btn-sm templ-filter-btn" data-type="reply" onclick="switchTemplateFilter('reply')">↩️ 回复</button>
+        </div>
+        <button class="btn btn-accent" onclick="showAddTemplateModal()"><i class="bi bi-plus-lg me-1"></i> 添加模板</button>
+      </div>
     </div>
     <div class="glass-card"><div class="row g-3" id="templatesList"></div></div>
+    <nav class="mt-3" id="templatesPagination"><ul class="pagination justify-content-center pagination-sm"></ul></nav>
   </div>
 
   <!-- ============ Tasks Page ============ -->
@@ -842,7 +958,7 @@
       <div class="onboard-sidebar">
         <div class="onboard-sidebar-header">
           <i class="bi bi-robot"></i>
-          <span>配置向导</span>
+          <span>AI 获客</span>
           <span class="onboard-step-badge" id="onboardStepBadge">1/4</span>
         </div>
         <div class="onboard-steps" id="onboardSteps">
@@ -881,7 +997,7 @@
           <div class="onboard-chat-avatar">
             <div class="ai-avatar"><i class="bi bi-cpu"></i></div>
             <div>
-              <div style="font-weight:600;font-size:14px;">AI 配置助手</div>
+              <div style="font-weight:600;font-size:14px;">AI 获客助手</div>
               <div style="font-size:11px;color:var(--text-muted);" id="onboardStatus">在线</div>
             </div>
           </div>
@@ -934,9 +1050,11 @@
 
 <!-- Template Modal -->
 <div class="modal fade" id="templateModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
-  <div class="modal-header"><h5 class="modal-title">添加模板</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-header"><h5 class="modal-title" id="templateModalTitle">添加模板</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
   <div class="modal-body">
-    <div class="mb-3"><label class="form-label">类型</label><select class="form-select" id="templateTypeInput"><option value="comment">评论</option><option value="reply">回复</option></select></div>
+    <div class="mb-3"><label class="form-label">类型</label><select class="form-select" id="templateTypeInput"><option value="comment">💬 评论</option><option value="reply">↩️ 回复</option></select></div>
+    <div class="mb-3"><label class="form-label">模板名称 <small style="color:var(--text-muted)">(用于快速识别)</small></label><input type="text" class="form-control" id="templateNameInput" placeholder="如：新房客咨询话术"></div>
+    <div class="mb-3"><label class="form-label">描述 <small style="color:var(--text-muted)">(使用场景说明)</small></label><input type="text" class="form-control" id="templateDescInput" placeholder="如：用于回复买房咨询的客户评论"></div>
     <div class="mb-3"><label class="form-label">内容</label><textarea class="form-control" id="templateContentInput" rows="4" placeholder="输入评论/回复模板内容"></textarea></div>
     <input type="hidden" id="editTemplateId">
   </div>
@@ -1045,35 +1163,7 @@
   <div class="modal-footer"><button class="btn btn-accent" id="wechatBindConfirm" onclick="bindWechat()"><i class="bi bi-check-lg me-1"></i> 确认绑定</button><button class="btn btn-outline" data-bs-dismiss="modal">取消</button></div>
 </div></div></div>
 
-<!-- ============ Login Modal ============ -->
-<div class="modal fade" id="loginModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
-  <div class="modal-header"><h5 class="modal-title"><i class="bi bi-box-arrow-in-right"></i> 登录</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-  <div class="modal-body">
-    <div class="mb-3"><label class="form-label">用户名</label><input type="text" class="form-control" id="loginUsername" placeholder="请输入用户名"></div>
-    <div class="mb-3"><label class="form-label">密码</label><input type="password" class="form-control" id="loginPassword" placeholder="请输入密码" onkeydown="if(event.key==='Enter')doLogin()"></div>
-    <div id="loginError" style="color:var(--danger);font-size:13px;display:none;margin-bottom:8px;"></div>
-    <div class="d-flex justify-content-between align-items-center">
-      <div><span style="font-size:13px;color:var(--text-muted);">没有账号？</span><a href="#" onclick="showRegisterModal();return false;" style="color:var(--accent);font-size:13px;">立即注册</a></div>
-      <button class="btn btn-accent" onclick="doLogin()"><i class="bi bi-box-arrow-in-right me-1"></i> 登录</button>
-    </div>
-  </div>
-</div></div></div>
-
-<!-- ============ Register Modal ============ -->
-<div class="modal fade" id="registerModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
-  <div class="modal-header"><h5 class="modal-title"><i class="bi bi-person-plus"></i> 注册</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-  <div class="modal-body">
-    <div class="mb-3"><label class="form-label">用户名</label><input type="text" class="form-control" id="regUsername" placeholder="3-20个字符"></div>
-    <div class="mb-3"><label class="form-label">昵称</label><input type="text" class="form-control" id="regNickname" placeholder="选填"></div>
-    <div class="mb-3"><label class="form-label">邮箱</label><input type="email" class="form-control" id="regEmail" placeholder="选填"></div>
-    <div class="mb-3"><label class="form-label">密码</label><input type="password" class="form-control" id="regPassword" placeholder="不少于6位" onkeydown="if(event.key==='Enter')doRegister()"></div>
-    <div id="registerError" style="color:var(--danger);font-size:13px;display:none;margin-bottom:8px;"></div>
-    <div class="d-flex justify-content-between align-items-center">
-      <div><span style="font-size:13px;color:var(--text-muted);">已有账号？</span><a href="#" onclick="showLoginModal();return false;" style="color:var(--accent);font-size:13px;">去登录</a></div>
-      <button class="btn btn-accent2" onclick="doRegister()"><i class="bi bi-person-plus me-1"></i> 注册</button>
-    </div>
-  </div>
-</div></div></div>
+<!-- ============ Profile Edit Modal ============ -->
 
 <!-- ============ Profile Edit Modal ============ -->
 <div class="modal fade" id="profileEditModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
@@ -1165,6 +1255,12 @@ async function apiDelete(url, data) {
 let currentPage = 'dashboard';
 
 function switchPage(page) {
+  // 未登录时所有页面（包括 account）都不允许访问，必须登录
+  if (!currentUser || !currentUser.id) {
+    showLoginModal();
+    return;
+  }
+
   document.querySelectorAll('.page').forEach(p => p.classList.add('d-none'));
   document.getElementById('page-' + page).classList.remove('d-none');
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
@@ -1177,10 +1273,18 @@ function switchPage(page) {
   else if (page === 'templates') loadTemplates();
   else if (page === 'tasks') { loadTasks(); loadTaskKeywords(); loadExecutions(); }
   else if (page === 'logs') loadLogs();
-  else if (page === 'account') checkLoginStatus();
+  else if (page === 'account') { checkLoginStatus(); xhsCheckStatus(); }
   else if (page === 'xiaohongshu') { xhsCheckStatus(); xhsLoadPosts(); }
   else if (page === 'map') { mapLoadMerchants(); }
   else if (page === 'onboard') { loadOnboardProgress(); }
+}
+
+// 初始化时如果已登录直接进入系统，否则显示登录页
+function initPage() {
+  if (getToken()) {
+    // 尝试获取用户信息，如果 token 无效则留在登录页
+    document.getElementById('loginPage').classList.add('hidden');
+  }
 }
 
 // ============ Dashboard ============
@@ -1254,20 +1358,22 @@ async function handleLogin() {
 }
 
 async function checkLoginStatus() {
+  // 兼容性保留：检查抖音登录状态（用于账号页内的「抖音账号」卡片）
+  // 旧逻辑：写入 #accountInfo 元素，但新账号页面已不包含此元素
   try {
     const r = await apiGet('/auth/status');
-    const info = document.getElementById('accountInfo');
-    if (r.loggedIn && r.account) {
-      info.innerHTML =
-        '<div class="d-flex align-items-center gap-2 mb-2"><span class="status-dot online"></span><strong>' + escHtml(r.account.nickname) + '</strong><span style="color:var(--text-muted);font-size:13px;">已登录</span></div>' +
-        '<div style="color:var(--text-muted);font-size:12px;margin-bottom:8px;">最后更新: ' + formatTime(r.account.updated_at) + '</div>' +
-        '<button class="btn btn-ghost btn-sm" onclick="getCurrentUrl()"><i class="bi bi-link-45deg me-1"></i>查看当前页面</button>';
-      return true;
-    } else {
-      info.innerHTML = '<div class="d-flex align-items-center gap-2"><span class="status-dot offline"></span> 未登录</div>';
-      return false;
+    const info = document.getElementById('accountDouyinInfo');
+    if (info) {
+      if (r.loggedIn && r.account) {
+        info.innerHTML =
+          '<div class="d-flex align-items-center gap-2 mb-2"><span class="status-dot online"></span><strong>' + escHtml(r.account.nickname) + '</strong><span style="color:var(--text-muted);font-size:13px;">已登录</span></div>' +
+          '<div style="color:var(--text-muted);font-size:12px;">最后更新: ' + formatTime(r.account.updated_at) + '</div>';
+      } else {
+        info.innerHTML = '<span class="status-dot offline"></span> 未登录';
+      }
     }
-  } catch (e) { apiError(e); }
+    return r.loggedIn;
+  } catch (e) { /* ignore */ }
   return false;
 }
 
@@ -1276,9 +1382,12 @@ async function getCurrentUrl() {
 }
 
 // ============ Keywords ============
+let keywordPage = 1;
+let keywordPageSize = 20;
+
 async function loadKeywords() {
   try {
-    const r = await apiGet('/keywords');
+    const r = await apiGet('/keywords?page=' + keywordPage + '&limit=' + keywordPageSize);
     if (r.success) {
       const tbody = document.getElementById('keywordTableBody');
       if (r.data.length === 0) {
@@ -1299,17 +1408,27 @@ async function loadKeywords() {
           '</tr>'
         ).join('');
       }
-      updateKeywordFilter(r.data);
+      // 分页
+      const totalPages = Math.ceil(r.total / (r.limit || keywordPageSize));
+      renderPagination('keywordPagination', keywordPage, totalPages, (p, ps) => { keywordPage = p; if (ps) keywordPageSize = ps; loadKeywords(); }, r.total, keywordPageSize);
+
+      // 异步刷新下拉框（单独请求全量数据）
+      refreshKeywordDropdowns();
     }
   } catch (e) { apiError(e); }
 }
 
-function updateKeywordFilter(keywords) {
-  const sel = document.getElementById('videoKeywordFilter');
-  sel.innerHTML = '<option value="">全部关键词</option>' + keywords.map(k => '<option value="' + k.id + '">' + escHtml(k.keyword) + '</option>').join('');
-  const taskSel = document.getElementById('taskKeywordsInput');
-  taskSel.innerHTML = keywords.map(k => '<option value="' + k.id + '">' + escHtml(k.keyword) + '</option>').join('');
-  loadTemplatesForTask();
+async function refreshKeywordDropdowns() {
+  try {
+    const r = await apiGet('/keywords?limit=0');
+    if (r.success) {
+      const sel = document.getElementById('videoKeywordFilter');
+      if (sel) sel.innerHTML = '<option value="">全部关键词</option>' + r.data.map(k => '<option value="' + k.id + '">' + escHtml(k.keyword) + '</option>').join('');
+      const taskSel = document.getElementById('taskKeywordsInput');
+      if (taskSel) taskSel.innerHTML = r.data.map(k => '<option value="' + k.id + '">' + escHtml(k.keyword) + '</option>').join('');
+      loadTemplatesForTask();
+    }
+  } catch (e) { /* ignore */ }
 }
 
 function mapSortType(t) { const map = { general: '综合', video: '视频', user: '用户', hot: '热搜' }; return map[t] || t; }
@@ -1365,10 +1484,11 @@ async function manualScrape() {
 
 // ============ Videos ============
 let videoPage = 1;
+let videoPageSize = 10;
 
 async function loadTemplatesForModal(selectId, type) {
   try {
-    const r = await apiGet('/templates');
+    const r = await apiGet('/templates?limit=0&type=' + type);
     if (r.success) {
       const sel = document.getElementById(selectId);
       sel.innerHTML = '<option value="">手动输入</option>' +
@@ -1380,7 +1500,7 @@ async function loadTemplatesForModal(selectId, type) {
 async function loadVideos() {
   try {
     const keywordId = document.getElementById('videoKeywordFilter').value;
-    const r = await apiGet('/videos?keyword_id=' + keywordId + '&page=' + videoPage + '&pageSize=10');
+    const r = await apiGet('/videos?keyword_id=' + keywordId + '&page=' + videoPage + '&pageSize=' + videoPageSize);
     if (r.success) {
       const tbody = document.getElementById('videoTableBody');
       if (r.data.length === 0) {
@@ -1409,7 +1529,7 @@ async function loadVideos() {
         ).join('');
       }
       const totalPages = Math.ceil(r.total / r.pageSize);
-      renderPagination('videoPagination', videoPage, totalPages, (p) => { videoPage = p; loadVideos(); });
+      renderPagination('videoPagination', videoPage, totalPages, (p, ps) => { videoPage = p; if (ps) videoPageSize = ps; loadVideos(); }, r.total, videoPageSize);
     }
   } catch (e) { apiError(e); }
 }
@@ -1466,9 +1586,13 @@ async function showVideoComments(videoId) {
 }
 
 // ============ Templates ============
+let templatePage = 1;
+let templatePageSize = 12;
+let templateType = '';
+
 async function loadTemplates() {
   try {
-    const r = await apiGet('/templates');
+    const r = await apiGet('/templates?page=' + templatePage + '&limit=' + templatePageSize + '&type=' + templateType);
     if (r.success) {
       const container = document.getElementById('templatesList');
       if (r.data.length === 0) {
@@ -1476,64 +1600,92 @@ async function loadTemplates() {
       } else {
         container.innerHTML = r.data.map(t =>
           '<div class="col-md-6"><div class="tpl-card">' +
-            '<div class="d-flex justify-content-between align-items-start mb-3">' +
-              '<span class="badge ' + (t.type === 'comment' ? 'badge-accent' : 'badge-purple') + '">' + (t.type === 'comment' ? '💬 评论' : '↩️ 回复') + '</span>' +
+            '<div class="d-flex justify-content-between align-items-start mb-2">' +
+              '<div class="d-flex align-items-center gap-2">' +
+                '<span class="badge ' + (t.type === 'comment' ? 'badge-accent' : 'badge-purple') + '">' + (t.type === 'comment' ? '💬 评论' : '↩️ 回复') + '</span>' +
+                (t.name ? '<strong style="font-size:14px;">' + escHtml(t.name) + '</strong>' : '') +
+              '</div>' +
               '<div>' +
                 '<button class="btn-icon" onclick="editTemplate(' + t.id + ')" title="编辑"><i class="bi bi-pencil"></i></button> ' +
                 '<button class="btn-icon" onclick="deleteTemplate(' + t.id + ')" title="删除"><i class="bi bi-trash"></i></button>' +
               '</div>' +
             '</div>' +
-            '<p style="font-size:13px;color:var(--text2);margin-bottom:8px;">' + escHtml(t.content) + '</p>' +
+            (t.description ? '<div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">' + escHtml(t.description) + '</div>' : '') +
+            '<p style="font-size:13px;color:var(--text2);margin-bottom:8px;padding:8px;background:rgba(255,255,255,0.03);border-radius:6px;">' + escHtml(t.content) + '</p>' +
             '<small style="color:var(--text-muted)">' + formatTime(t.created_at) + '</small>' +
           '</div></div>'
         ).join('');
       }
+      // 分页
+      const totalPages = Math.ceil(r.total / (r.limit || templatePageSize));
+      renderPagination('templatesPagination', templatePage, totalPages, (p, ps) => { templatePage = p; if (ps) templatePageSize = ps; loadTemplates(); }, r.total, templatePageSize);
     }
   } catch (e) { apiError(e); }
 }
 
+function switchTemplateFilter(type) {
+  templateType = type;
+  templatePage = 1;
+  document.querySelectorAll('.templ-filter-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.type === type);
+  });
+  loadTemplates();
+}
+
 async function loadTemplatesForTask() {
   try {
-    const r = await apiGet('/templates');
+    const r = await apiGet('/templates?limit=0');
     if (r.success) {
       const sel = document.getElementById('taskTemplateInput');
       sel.innerHTML = '<option value="">不使用模板</option>' +
-        r.data.map(t => '<option value="' + t.id + '">[' + (t.type === 'comment' ? '评论' : '回复') + '] ' + t.content.substring(0, 30) + '...</option>').join('');
+        r.data.map(t => '<option value="' + t.id + '">[' + (t.type === 'comment' ? '评论' : '回复') + '] ' + escHtml(t.name || t.content.substring(0, 30)) + '</option>').join('');
     }
   } catch (e) { /* ignore */ }
 }
 
 function showAddTemplateModal() {
-  document.getElementById('templateContentInput').value = '';
+  document.getElementById('templateModalTitle').textContent = '添加模板';
   document.getElementById('templateTypeInput').value = 'comment';
+  document.getElementById('templateNameInput').value = '';
+  document.getElementById('templateDescInput').value = '';
+  document.getElementById('templateContentInput').value = '';
   document.getElementById('editTemplateId').value = '';
   new bootstrap.Modal(document.getElementById('templateModal')).show();
 }
 
 function editTemplate(id) {
+  document.getElementById('templateModalTitle').textContent = '编辑模板';
   document.getElementById('editTemplateId').value = id;
-  const cards = document.querySelectorAll('#templatesList .tpl-card');
-  for (const card of cards) {
-    const badge = card.querySelector('.badge');
-    const text = card.querySelector('p');
-    if (badge && card.querySelector('button[onclick*="' + id + '"]')) {
-      document.getElementById('templateTypeInput').value = badge.textContent.includes('评论') ? 'comment' : 'reply';
-      document.getElementById('templateContentInput').value = text.textContent.trim();
-      break;
-    }
-  }
+  fetchAndFillTemplate(id);
   new bootstrap.Modal(document.getElementById('templateModal')).show();
+}
+
+async function fetchAndFillTemplate(id) {
+  try {
+    const r = await apiGet('/templates');
+    if (r.success) {
+      const t = r.data.find(t => t.id === id);
+      if (t) {
+        document.getElementById('templateTypeInput').value = t.type;
+        document.getElementById('templateNameInput').value = t.name || '';
+        document.getElementById('templateDescInput').value = t.description || '';
+        document.getElementById('templateContentInput').value = t.content;
+      }
+    }
+  } catch (e) { /* ignore */ }
 }
 
 async function saveTemplate() {
   const type = document.getElementById('templateTypeInput').value;
+  const name = document.getElementById('templateNameInput').value.trim();
+  const description = document.getElementById('templateDescInput').value.trim();
   const content = document.getElementById('templateContentInput').value.trim();
   const editId = document.getElementById('editTemplateId').value;
   if (!content) { showError('请输入模板内容'); return; }
   try {
     let r;
-    if (editId) { r = await apiPut('/templates/' + editId, { type, content }); }
-    else { r = await apiPost('/templates', { type, content }); }
+    if (editId) { r = await apiPut('/templates/' + editId, { type, name, description, content }); }
+    else { r = await apiPost('/templates', { type, name, description, content }); }
     if (r.success) {
       bootstrap.Modal.getInstance(document.getElementById('templateModal')).hide();
       showToast(editId ? '模板已更新' : '模板已添加');
@@ -1714,21 +1866,24 @@ async function clearLogs() {
 let currentUser = null;
 
 function showLoginModal() {
-  document.getElementById('loginError').style.display = 'none';
-  document.getElementById('loginUsername').value = '';
-  document.getElementById('loginPassword').value = '';
-  new bootstrap.Modal(document.getElementById('loginModal')).show();
+  // 切到登录页面（用户已登录则忽略）
+  if (currentUser && currentUser.id) return;
+  document.getElementById('loginPage').classList.remove('hidden');
+  switchLoginTab('login');
 }
 function showRegisterModal() {
-  // 如果登录Modal开着，先关掉
-  const loginModal = bootstrap.Modal.getInstance(document.getElementById('loginModal'));
-  if (loginModal) loginModal.hide();
+  document.getElementById('loginPage').classList.remove('hidden');
+  switchLoginTab('register');
+}
+
+function switchLoginTab(tab) {
+  const isLogin = tab === 'login';
+  document.getElementById('loginFormPanel').style.display = isLogin ? 'block' : 'none';
+  document.getElementById('registerFormPanel').style.display = isLogin ? 'none' : 'block';
+  document.getElementById('loginTabLogin').className = 'login-tab' + (isLogin ? ' active' : '');
+  document.getElementById('loginTabRegister').className = 'login-tab' + (isLogin ? '' : ' active');
+  document.getElementById('loginError').style.display = 'none';
   document.getElementById('registerError').style.display = 'none';
-  document.getElementById('regUsername').value = '';
-  document.getElementById('regNickname').value = '';
-  document.getElementById('regEmail').value = '';
-  document.getElementById('regPassword').value = '';
-  new bootstrap.Modal(document.getElementById('registerModal')).show();
 }
 function showProfileEditModal() {
   document.getElementById('profileEditError').style.display = 'none';
@@ -1737,6 +1892,15 @@ function showProfileEditModal() {
   document.getElementById('peOldPwd').value = '';
   document.getElementById('peNewPwd').value = '';
   new bootstrap.Modal(document.getElementById('profileEditModal')).show();
+}
+
+// 登录成功后进入系统
+function enterApp() {
+  document.getElementById('loginPage').classList.add('hidden');
+  updateAccountUI();
+  // 切换到平台概况并加载数据
+  switchPage('dashboard');
+  loadStats();
 }
 
 // 注册
@@ -1755,9 +1919,8 @@ async function doRegister() {
     if (r.success) {
       setToken(r.token);
       currentUser = r.user;
-      bootstrap.Modal.getInstance(document.getElementById('registerModal'))?.hide();
       showToast('注册成功！', 'success');
-      updateAccountUI();
+      enterApp();
     } else {
       errEl.textContent = r.message;
       errEl.style.display = 'block';
@@ -1778,9 +1941,8 @@ async function doLogin() {
     if (r.success) {
       setToken(r.token);
       currentUser = r.user;
-      bootstrap.Modal.getInstance(document.getElementById('loginModal'))?.hide();
       showToast('登录成功！', 'success');
-      updateAccountUI();
+      enterApp();
     } else {
       errEl.textContent = r.message;
       errEl.style.display = 'block';
@@ -1795,6 +1957,11 @@ async function logoutUser() {
   clearToken();
   currentUser = null;
   updateAccountUI();
+  // 回到登录页
+  document.getElementById('loginPage').classList.remove('hidden');
+  switchLoginTab('login');
+  document.getElementById('loginUsername').value = '';
+  document.getElementById('loginPassword').value = '';
   showToast('已退出');
 }
 
@@ -1811,13 +1978,11 @@ function updateAccountUI() {
       sidebarBtn.title = currentUser.nickname || currentUser.username;
       sidebarBtn.style.color = 'var(--accent)';
       sidebarBtn.style.background = 'rgba(0,212,170,0.15)';
-      sidebarBtn.onclick = () => switchPage('account');
     } else {
       sidebarBtn.innerHTML = '<i class="bi bi-person"></i>';
-      sidebarBtn.title = '登录/注册';
+      sidebarBtn.title = '未登录';
       sidebarBtn.style.color = 'var(--text-muted)';
       sidebarBtn.style.background = 'rgba(255,255,255,0.08)';
-      sidebarBtn.onclick = showLoginModal;
     }
   }
 
@@ -1867,7 +2032,9 @@ async function fetchCurrentUser() {
     const r = await apiGet('/user/info');
     if (r.success) {
       currentUser = r.user;
+      document.getElementById('loginPage').classList.add('hidden');
       updateAccountUI();
+      loadStats();
     } else {
       clearToken();
     }
@@ -1974,11 +2141,13 @@ function showUserListModal() {
 }
 
 let userListPage = 1;
-async function loadUserList(page) {
+let userListLimit = 20;
+async function loadUserList(page, pageSize) {
   userListPage = page;
+  if (pageSize) userListLimit = pageSize;
   const keyword = document.getElementById('userListKeyword')?.value || '';
   try {
-    const r = await apiGet('/user/list?page=' + page + '&limit=20&keyword=' + encodeURIComponent(keyword));
+    const r = await apiGet('/user/list?page=' + page + '&limit=' + (pageSize || userListLimit) + '&keyword=' + encodeURIComponent(keyword));
     if (r.success) {
       const tbody = document.getElementById('userListTableBody');
       if (r.data.length === 0) {
@@ -2005,7 +2174,8 @@ async function loadUserList(page) {
         ).join('');
       }
       const totalPages = Math.ceil(r.total / r.limit);
-      renderPagination('userListPagination', page, totalPages, (p) => loadUserList(p));
+      userListLimit = userListLimit || 20;
+      renderPagination('userListPagination', page, totalPages, (p, ps) => { loadUserList(p, ps || userListLimit); }, r.total, userListLimit);
     }
   } catch (e) { apiError(e); }
 }
@@ -2031,27 +2201,45 @@ async function deleteUser(userId) {
 
 // ============ Pagination ============
 let paginationCallbacks = {};
+const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
-function renderPagination(containerId, current, total, callback) {
+function renderPagination(containerId, current, total, callback, totalCount, pageSize, onPageSizeChange) {
   const container = document.getElementById(containerId);
   if (!container) return;
-  if (total <= 1) { container.innerHTML = ''; delete paginationCallbacks[containerId]; return; }
-  const range = 2;
-  const start = Math.max(1, current - range);
-  const end = Math.min(total, current + range);
-  const pages = [];
+  const ps = pageSize || 20;
 
-  pages.push({ label: '«', page: current - 1, disabled: current <= 1 });
-  if (start > 1) { pages.push({ label: '1', page: 1 }); if (start > 2) pages.push({ label: '...', disabled: true }); }
-  for (let i = start; i <= end; i++) pages.push({ label: String(i), page: i, active: i === current });
-  if (end < total) { if (end < total - 1) pages.push({ label: '...', disabled: true }); pages.push({ label: String(total), page: total }); }
-  pages.push({ label: '»', page: current + 1, disabled: current >= total });
+  // 分页控件
+  let paginationHtml = '<div class="d-flex align-items-center justify-content-center gap-3 flex-wrap">';
 
-  container.innerHTML = '<ul class="pagination justify-content-center">' +
-    pages.map(p => '<li class="page-item ' + (p.active ? 'active' : '') + ' ' + (p.disabled ? 'disabled' : '') + '">' +
-      '<a class="page-link" href="#" data-page="' + (p.page || '') + '" data-disabled="' + (p.disabled || '') + '">' + p.label + '</a></li>'
-    ).join('') + '</ul>';
+  // 每页条数选择
+  paginationHtml += '<div class="d-flex align-items-center gap-1" style="font-size:12px;color:var(--text-muted);">' +
+    '<span>每页</span>' +
+    '<select class="form-select form-select-sm" style="width:auto;padding:2px 24px 2px 8px;font-size:12px;" onchange="onPageSizeChange(\'' + containerId + '\',this.value)">' +
+    PAGE_SIZE_OPTIONS.map(o => '<option value="' + o + '" ' + (o === ps ? 'selected' : '') + '>' + o + '</option>').join('') +
+    '</select>' +
+    '<span>条</span>' +
+    '<span style="margin-left:8px;">共 ' + (totalCount || '') + ' 条</span>' +
+    '</div>';
 
+  // 页码
+  if (total > 1) {
+    const range = 2;
+    const start = Math.max(1, current - range);
+    const end = Math.min(total, current + range);
+    const pages = [];
+    pages.push({ label: '«', page: current - 1, disabled: current <= 1 });
+    if (start > 1) { pages.push({ label: '1', page: 1 }); if (start > 2) pages.push({ label: '...', disabled: true }); }
+    for (let i = start; i <= end; i++) pages.push({ label: String(i), page: i, active: i === current });
+    if (end < total) { if (end < total - 1) pages.push({ label: '...', disabled: true }); pages.push({ label: String(total), page: total }); }
+    pages.push({ label: '»', page: current + 1, disabled: current >= total });
+    paginationHtml += '<ul class="pagination pagination-sm mb-0">' +
+      pages.map(p => '<li class="page-item ' + (p.active ? 'active' : '') + ' ' + (p.disabled ? 'disabled' : '') + '">' +
+        '<a class="page-link" href="#" data-page="' + (p.page || '') + '" data-disabled="' + (p.disabled || '') + '">' + p.label + '</a></li>'
+      ).join('') + '</ul>';
+  }
+
+  paginationHtml += '</div>';
+  container.innerHTML = paginationHtml;
   paginationCallbacks[containerId] = callback;
 
   if (!container._paginationBound) {
@@ -2060,11 +2248,17 @@ function renderPagination(containerId, current, total, callback) {
       const link = e.target.closest('a[data-page]');
       if (!link || link.dataset.disabled === 'true') return;
       e.preventDefault();
-      const page = parseInt(link.dataset.page);
+      const p = parseInt(link.dataset.page);
       const cb = paginationCallbacks[containerId];
-      if (cb && !isNaN(page)) cb(page);
+      if (cb && !isNaN(p)) cb(p);
     });
   }
+}
+
+function onPageSizeChange(containerId, val) {
+  // 触发页面数据函数重新加载
+  const cb = paginationCallbacks[containerId];
+  if (cb) cb(1, parseInt(val));
 }
 
 // ============ Xiaohongshu ============
@@ -2085,9 +2279,15 @@ async function xhsLogin() {
 async function xhsCheckStatus() {
   try {
     const r = await apiGet('/xhs/status');
-    document.getElementById('xhsLoginStatus').innerHTML = r.loggedIn
-      ? '<span style="color:var(--success);font-weight:600;">✓ 已登录: ' + escHtml(r.account.nickname) + '</span>'
-      : '<span style="color:var(--text-muted)">未登录</span>';
+    const statusText = r.loggedIn
+      ? '<div class="d-flex align-items-center gap-2 mb-2"><span class="status-dot online"></span><strong>' + escHtml(r.account.nickname) + '</strong><span style="color:var(--success);font-size:13px;">已登录</span></div>'
+      : '<span class="status-dot offline"></span> 未登录';
+    // 兼容旧 xiaohongshu 页面
+    const oldEl = document.getElementById('xhsLoginStatus');
+    if (oldEl) oldEl.innerHTML = statusText;
+    // 兼容账号页面
+    const newEl = document.getElementById('accountXhsInfo');
+    if (newEl) newEl.innerHTML = statusText;
   } catch(e) { apiError(e); }
 }
 
@@ -2445,12 +2645,36 @@ async function loadOnboardProgress() {
     const r = await apiGet('/onboard/progress');
     if (r.success) {
       if (r.completed) {
-        showToast('配置已完成!', 'info');
+        // 已完成：从 profile 或 snapshot 还原配置快照
+        const snapshot = r.profile && (r.profile.industry || r.profile.location) ? {
+          industry: r.profile.industry,
+          location: r.profile.location,
+          target: r.profile.target_audience,
+          channels: r.profile.channels,
+          budget: r.profile.budget,
+          scale: r.profile.scale,
+          keywords: r.profile.keywords
+        } : (r.snapshot || {});
+        onboardSnapshot = snapshot;
+        onboardCurrentStep = 'agent';
+        // 已完成时显示 4 步全部绿色对勾，但输入框不锁定（Agent 模式）
         updateOnboardSteps('completed');
-        updateOnboardSnapshot(r.profile || {});
-        appendOnboardMessage('ai', '✅ 配置已全部完成！你可以通过侧边栏菜单开始使用各项功能。');
-        document.getElementById('onboardInput').disabled = true;
-        document.getElementById('onboardSendBtn').disabled = true;
+        updateOnboardSnapshot(snapshot);
+        document.getElementById('onboardInput').disabled = false;
+        document.getElementById('onboardSendBtn').disabled = false;
+        document.getElementById('onboardInput').placeholder = '输入你的需求...';
+        // 如果是已完成但首次进入（无欢迎消息），添加 Agent 提示
+        const body = document.getElementById('onboardChatBody');
+        if (body && body.children.length <= 1) {
+          const welcomeMsg = '✅ 配置已完成！现在我是你的 **AI 获客助手**。\n\n' +
+            '你可以直接告诉我需要做什么：\n' +
+            '• "帮我添加一些关键词"\n' +
+            '• "生成一张宣传图片"\n' +
+            '• "查看任务执行情况"\n' +
+            '• "添加评论模板"\n' +
+            '• "查看统计数据"';
+          appendOnboardMessage('ai', welcomeMsg);
+        }
         return;
       }
       if (r.current_step) { onboardCurrentStep = r.current_step; updateOnboardSteps(r.current_step); }
@@ -2477,8 +2701,11 @@ async function sendOnboardMessage(message) {
   onboardChatLoading = true;
   document.getElementById('onboardStatus').textContent = '思考中...';
 
+  // Agent 模式：completed/agent 都传递 'agent' 作为步骤
+  const step = (onboardCurrentStep === 'completed') ? 'agent' : onboardCurrentStep;
+
   try {
-    const r = await apiPost('/onboard/chat', { message: text, current_step: onboardCurrentStep });
+    const r = await apiPost('/onboard/chat', { message: text, current_step: step });
     hideTyping();
     onboardChatLoading = false;
     document.getElementById('onboardStatus').textContent = '在线';
@@ -2504,16 +2731,15 @@ async function sendOnboardMessage(message) {
         renderQuickReplies(r.suggestions);
       }
 
-      // Config card
-      if (r.config_update) {
-        appendOnboardConfigCard(r.config_update);
-      }
+      // Config card 不再在聊天框显示，仅在右侧快照面板更新（r.snapshot）
+      if (r.config_update) { /* 仅更新快照，跳过聊天气泡 */ }
 
-      // Completion
+      // Completion — Agent 模式下不锁定，可继续对话
       if (r.completed) {
-        appendOnboardMessage('ai', '🎉 太棒了！配置已全部完成。你可以通过左侧菜单开始使用平台的各项功能。');
-        document.getElementById('onboardInput').disabled = true;
-        document.getElementById('onboardSendBtn').disabled = true;
+        appendOnboardMessage('ai', '✅ 配置已保存！你可以继续让我做其他事情。\n\n比如：\n• "帮我生成一张宣传图片"\n• "添加关键词"\n• "创建自动任务"');
+        document.getElementById('onboardInput').disabled = false;
+        document.getElementById('onboardSendBtn').disabled = false;
+        document.getElementById('onboardInput').placeholder = '输入你的需求...';
       }
     } else {
       appendOnboardMessage('ai', '抱歉，处理出错了，请重试。');
@@ -2546,21 +2772,6 @@ function formatOnboardText(text) {
   html = html.replace(/\n\n/g, '</p><p>');
   html = html.replace(/\n/g, '<br>');
   return html;
-}
-
-function appendOnboardConfigCard(config) {
-  const body = document.getElementById('onboardChatBody');
-  const div = document.createElement('div');
-  div.className = 'onboard-msg onboard-msg-ai';
-  let rows = '';
-  for (const [k, v] of Object.entries(config)) {
-    rows += '<div class="row-item"><span>' + escHtml(k) + '</span><span>' + escHtml(String(v)) + '</span></div>';
-  }
-  div.innerHTML = '<div class="onboard-msg-avatar"><i class="bi bi-cpu"></i></div>' +
-    '<div class="onboard-msg-bubble"><div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;"><i class="bi bi-check2-circle" style="color:var(--success)"></i> 已记录配置：</div>' +
-    '<div class="onboard-config-card">' + rows + '</div></div>';
-  body.appendChild(div);
-  scrollChatBottom();
 }
 
 function showTyping() {
@@ -2651,11 +2862,12 @@ async function resetOnboard() {
     updateOnboardSnapshot({});
     document.getElementById('onboardInput').disabled = false;
     document.getElementById('onboardSendBtn').disabled = false;
-    // Reset chat
+    document.getElementById('onboardInput').placeholder = '输入你的回答...';
+    // Reset chat — 带 Agent 模式提示
     const body = document.getElementById('onboardChatBody');
     body.innerHTML = '<div class="onboard-msg onboard-msg-ai">' +
       '<div class="onboard-msg-avatar"><i class="bi bi-cpu"></i></div>' +
-      '<div class="onboard-msg-bubble"><p>👋 你好！我是你的 AI 配置助手。只需简单聊几句，我就能帮你完成平台的基础配置。</p><p style="margin-bottom:0;">首先，你的业务属于哪个行业呢？<br><small style="color:var(--text-muted)">比如：餐饮美食、教育培训、美容美发、家政服务...</small></p></div></div>' +
+      '<div class="onboard-msg-bubble"><p>👋 你好！我是 **AI 获客助手**，可以通过自然语言帮你完成平台操作。</p><p>你可以直接告诉我需求，比如：</p><p>• "帮我配置获客方案"<br>• "添加关键词 深圳美食推荐"<br>• "生成一张宣传图片"<br>• "查看任务执行情况"</p><p style="margin-bottom:0;">我们先从基础配置开始，你的业务属于哪个行业？</p></div></div>' +
       '<div class="onboard-quick-replies" id="onboardQuickReplies">' +
       '<button class="onboard-quick-btn" onclick="sendOnboardMessage(\'餐饮美食\')">🍽️ 餐饮美食</button>' +
       '<button class="onboard-quick-btn" onclick="sendOnboardMessage(\'教育培训\')">📚 教育培训</button>' +
@@ -2718,7 +2930,8 @@ function applySavedTheme() {
 // ============ Initialization ============
 applySavedTheme();
 fetchCurrentUser();
-updateTime(); setInterval(updateTime, 60000); loadStats();
+initPage();
+updateTime(); setInterval(updateTime, 60000);
 
 // 注册 Service Worker（Android 离线支持）
 if ('serviceWorker' in navigator) {

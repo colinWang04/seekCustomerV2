@@ -46,8 +46,20 @@ router.get('/auth/url', async (req, res) => {
 // ========================================
 
 router.get('/keywords', (req, res) => {
-  const keywords = db.prepare('SELECT * FROM keywords ORDER BY created_at DESC').all();
-  res.json({ success: true, data: keywords });
+  const page = parseInt(req.query.page) || 1;
+  const limit = parseInt(req.query.limit) || 20;
+
+  const total = db.prepare('SELECT COUNT(*) as count FROM keywords').get().count;
+
+  let data;
+  if (limit === 0) {
+    data = db.prepare('SELECT * FROM keywords ORDER BY id DESC').all();
+  } else {
+    const offset = (page - 1) * limit;
+    data = db.prepare('SELECT * FROM keywords ORDER BY id DESC LIMIT ? OFFSET ?').all(limit, offset);
+  }
+
+  res.json({ success: true, data, total, page, limit: limit || total });
 });
 
 router.post('/keywords', (req, res) => {
@@ -103,7 +115,7 @@ router.get('/videos', (req, res) => {
     params.push(keyword_id);
   }
 
-  query += ' ORDER BY v.scraped_at DESC LIMIT ? OFFSET ?';
+  query += ' ORDER BY v.id DESC LIMIT ? OFFSET ?';
   const total = db.prepare(countQuery).get(...params)?.total || 0;
   const data = db.prepare(query).all(...params, parseInt(pageSize), offset);
 
@@ -192,25 +204,48 @@ router.post('/reply', async (req, res) => {
 // ========================================
 
 router.get('/templates', (req, res) => {
-  const templates = db.prepare('SELECT * FROM templates ORDER BY created_at DESC').all();
-  res.json({ success: true, data: templates });
+  const page = parseInt(req.query.page) || 1;
+  const limit = parseInt(req.query.limit) || 12;
+  const type = req.query.type || '';
+
+  let where = '';
+  const params = [];
+  if (type && ['comment', 'reply'].includes(type)) {
+    where = 'WHERE type = ?';
+    params.push(type);
+  }
+
+  const total = db.prepare(`SELECT COUNT(*) as count FROM templates ${where}`).get(...params).count;
+
+  // limit=0 返回全部（用于下拉选择框等需要全量数据的场景）
+  let data;
+  if (limit === 0) {
+    data = db.prepare(`SELECT * FROM templates ${where} ORDER BY id DESC`).all(...params);
+  } else {
+    const offset = (page - 1) * limit;
+    data = db.prepare(`SELECT * FROM templates ${where} ORDER BY id DESC LIMIT ? OFFSET ?`).all(...params, limit, offset);
+  }
+
+  res.json({ success: true, data, total, page, limit: limit || total });
 });
 
 router.post('/templates', (req, res) => {
-  const { type, content } = req.body;
+  const { type, name, description, content } = req.body;
   if (!type || !content) return res.status(400).json({ success: false, message: '参数不完整' });
 
-  const info = db.prepare('INSERT INTO templates (type, content) VALUES (?, ?)').run(type, content);
+  const info = db.prepare('INSERT INTO templates (type, name, description, content) VALUES (?, ?, ?, ?)').run(type, name || '', description || '', content);
   const record = db.prepare('SELECT * FROM templates WHERE id = ?').get(info.lastInsertRowid);
   res.json({ success: true, data: record });
 });
 
 router.put('/templates/:id', (req, res) => {
-  const { type, content, status } = req.body;
+  const { type, name, description, content, status } = req.body;
   const updates = [];
   const params = [];
 
   if (type !== undefined) { updates.push('type = ?'); params.push(type); }
+  if (name !== undefined) { updates.push('name = ?'); params.push(name); }
+  if (description !== undefined) { updates.push('description = ?'); params.push(description); }
   if (content !== undefined) { updates.push('content = ?'); params.push(content); }
   if (status !== undefined) { updates.push('status = ?'); params.push(status); }
 
@@ -236,7 +271,7 @@ router.get('/tasks', (req, res) => {
     SELECT t.*, tm.content as template_content
     FROM tasks t
     LEFT JOIN templates tm ON t.template_id = tm.id
-    ORDER BY t.created_at DESC
+    ORDER BY t.id DESC
   `).all();
   res.json({ success: true, data: tasks });
 });
@@ -378,7 +413,7 @@ router.get('/task-executions', (req, res) => {
     params.push(task_id);
   }
 
-  query += ' ORDER BY started_at DESC LIMIT ? OFFSET ?';
+  query += ' ORDER BY id DESC LIMIT ? OFFSET ?';
   const total = db.prepare(countQuery).get(...params)?.total || 0;
   const data = db.prepare(query).all(...params, parseInt(pageSize), offset);
 
@@ -402,7 +437,7 @@ router.get('/logs', (req, res) => {
     params.push(type);
   }
 
-  query += ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
+  query += ' ORDER BY id DESC LIMIT ? OFFSET ?';
   const total = db.prepare(countQuery).get(...params)?.total || 0;
   const data = db.prepare(query).all(...params, parseInt(pageSize), offset);
 
@@ -429,7 +464,7 @@ router.get('/stats', (req, res) => {
     activeTasks: db.prepare("SELECT COUNT(*) as c FROM tasks WHERE status = 'active'").get().c,
     totalLogs: db.prepare('SELECT COUNT(*) as c FROM operation_logs').get().c,
     totalComments: db.prepare('SELECT COUNT(*) as c FROM video_comments').get().c,
-    recentLogs: db.prepare('SELECT * FROM operation_logs ORDER BY created_at DESC LIMIT 10').all(),
+    recentLogs: db.prepare('SELECT * FROM operation_logs ORDER BY id DESC LIMIT 10').all(),
   };
   res.json({ success: true, data: stats });
 });
@@ -724,7 +759,7 @@ router.get('/gen/queue', (req, res) => {
 // 微信账号列表
 router.get('/wechat/accounts', (req, res) => {
   try {
-    const accounts = db.prepare('SELECT id, nickname, avatar, status, updated_at FROM wechat_accounts ORDER BY created_at DESC').all();
+    const accounts = db.prepare('SELECT id, nickname, avatar, status, updated_at FROM wechat_accounts ORDER BY id DESC').all();
     res.json({ success: true, data: accounts });
   } catch (error) { res.status(500).json({ success: false, message: error.message }); }
 });
@@ -853,7 +888,7 @@ router.get('/wechat/requests', (req, res) => {
       SELECT wr.*, m.name as merchant_name, m.phone as merchant_phone
       FROM wechat_requests wr
       LEFT JOIN merchants m ON wr.merchant_id = m.id
-      ORDER BY wr.created_at DESC LIMIT ? OFFSET ?
+      ORDER BY wr.id DESC LIMIT ? OFFSET ?
     `).all(parseInt(pageSize), offset);
     const total = db.prepare('SELECT COUNT(*) as total FROM wechat_requests').get().total;
     res.json({ success: true, data, total, page: parseInt(page), pageSize: parseInt(pageSize) });

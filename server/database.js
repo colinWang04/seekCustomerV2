@@ -62,6 +62,8 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS templates (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     type TEXT NOT NULL,           -- comment, reply
+    name TEXT DEFAULT '',
+    description TEXT DEFAULT '',
     content TEXT NOT NULL,
     status TEXT DEFAULT 'active',
     created_at DATETIME DEFAULT (datetime('now','localtime'))

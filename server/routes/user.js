@@ -123,7 +123,7 @@ router.post('/login', (req, res) => {
     }
 
     // 更新登录信息
-    db.prepare('UPDATE users SET last_login = datetime("now","localtime"), login_count = login_count + 1 WHERE id = ?').run(user.id);
+    db.prepare("UPDATE users SET last_login = datetime('now','localtime'), login_count = login_count + 1 WHERE id = ?").run(user.id);
 
     const token = generateToken(user.id, user.role);
     logAction(user.id, 'login', '登录系统', req.ip);
@@ -178,7 +178,7 @@ router.put('/info', authMiddleware, (req, res) => {
     if (avatar !== undefined) { updates.push('avatar = ?'); params.push(avatar); }
 
     if (updates.length > 0) {
-      updates.push('updated_at = datetime("now","localtime")');
+      updates.push("updated_at = datetime('now','localtime')");
       params.push(req.currentUser.id);
       db.prepare(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`).run(...params);
       logAction(req.currentUser.id, 'update_profile', '更新个人资料', req.ip);
@@ -208,7 +208,7 @@ router.put('/password', authMiddleware, (req, res) => {
     }
 
     const hash = bcrypt.hashSync(new_password, 10);
-    db.prepare('UPDATE users SET password = ?, updated_at = datetime("now","localtime") WHERE id = ?').run(hash, req.currentUser.id);
+    db.prepare("UPDATE users SET password = ?, updated_at = datetime('now','localtime') WHERE id = ?").run(hash, req.currentUser.id);
     logAction(req.currentUser.id, 'change_pwd', '修改密码', req.ip);
 
     res.json({ success: true, message: '密码已修改' });
@@ -269,7 +269,7 @@ router.get('/list', authMiddleware, adminMiddleware, (req, res) => {
   }
 
   const total = db.prepare(`SELECT COUNT(*) as count FROM users ${where}`).get(...params).count;
-  const list = db.prepare(`SELECT id, username, nickname, email, role, status, last_login, login_count, created_at FROM users ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`).all(...params, limit, offset);
+  const list = db.prepare(`SELECT id, username, nickname, email, role, status, last_login, login_count, created_at FROM users ${where} ORDER BY id DESC LIMIT ? OFFSET ?`).all(...params, limit, offset);
 
   res.json({ success: true, data: list, total, page, limit });
 });
@@ -284,7 +284,7 @@ router.put('/status', authMiddleware, adminMiddleware, (req, res) => {
     if (user_id === req.currentUser.id) {
       return res.status(400).json({ success: false, message: '不能操作自己的账户' });
     }
-    db.prepare('UPDATE users SET status = ?, updated_at = datetime("now","localtime") WHERE id = ?').run(status, user_id);
+    db.prepare("UPDATE users SET status = ?, updated_at = datetime('now','localtime') WHERE id = ?").run(status, user_id);
     logAction(req.currentUser.id, status === 'active' ? 'enable_user' : 'disable_user', `用户ID:${user_id}`, req.ip);
     res.json({ success: true, message: '状态已更新' });
   } catch (e) {
@@ -328,7 +328,7 @@ router.get('/logs', authMiddleware, adminMiddleware, (req, res) => {
     FROM user_logs ul
     LEFT JOIN users u ON u.id = ul.user_id
     ${where}
-    ORDER BY ul.created_at DESC LIMIT ? OFFSET ?
+    ORDER BY ul.id DESC LIMIT ? OFFSET ?
   `).all(...params, limit, offset);
 
   res.json({ success: true, data: list, total, page, limit });
