@@ -2846,9 +2846,18 @@ function updateOnboardSnapshot(snapshot) {
     body.innerHTML = '<div class="text-center py-3" style="color:var(--text-muted);font-size:13px;">开始对话进行配置</div>';
     return;
   }
+  // 过滤掉内部状态字段
+  const allowedKeys = ['industry', 'location', 'target', 'channels', 'budget', 'scale', 'keywords'];
   const labels = { industry: '行业', location: '地点', target: '目标客群', channels: '获客渠道', budget: '预算', scale: '规模', keywords: '关键词' };
-  body.innerHTML = Object.entries(snapshot).map(([k, v]) =>
-    '<div class="onboard-snapshot-item"><span>' + (labels[k] || k) + '</span><span>' + escHtml(String(v)) + '</span></div>'
+  const filtered = Object.entries(snapshot).filter(([k, v]) =>
+    allowedKeys.includes(k) && v && v !== '' && v !== 'undefined' && v !== 'null'
+  );
+  if (filtered.length === 0) {
+    body.innerHTML = '<div class="text-center py-3" style="color:var(--text-muted);font-size:13px;">开始对话进行配置</div>';
+    return;
+  }
+  body.innerHTML = filtered.map(([k, v]) =>
+    '<div class="onboard-snapshot-item"><span>' + (labels[k] || k) + '</span><span>' + escHtml(String(v).substring(0, 80)) + '</span></div>'
   ).join('');
 }
 

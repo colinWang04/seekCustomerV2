@@ -316,4 +316,11 @@ if (!defaultUser) {
   db.prepare('INSERT INTO users (username, password, nickname, role) VALUES (?, ?, ?, ?)').run('admin', hash, '管理员', 'admin');
 }
 
+// ========== 自动迁移：确保新字段已添加到已存在的表 ==========
+try {
+  const tmplCols = db.prepare("PRAGMA table_info(templates)").all().map(c => c.name);
+  if (!tmplCols.includes('name')) db.exec("ALTER TABLE templates ADD COLUMN name TEXT DEFAULT ''");
+  if (!tmplCols.includes('description')) db.exec("ALTER TABLE templates ADD COLUMN description TEXT DEFAULT ''");
+} catch(e) { console.error('Migration error:', e.message); }
+
 module.exports = db;
