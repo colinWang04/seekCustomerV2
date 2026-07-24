@@ -233,7 +233,7 @@ async function xhsCheckLogin() {
     } catch (e) { /* ignore */ }
     const existing = db.prepare('SELECT id FROM xhs_accounts LIMIT 1').get();
     if (existing) {
-      db.prepare('UPDATE xhs_accounts SET nickname = ?, cookies = ?, status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+      db.prepare('UPDATE xhs_accounts SET nickname = ?, cookies = ?, status = ?, updated_at = datetime(\'now\',\'localtime\') WHERE id = ?')
         .run(nickname, cookieStr, 'online', existing.id);
     } else {
       db.prepare('INSERT INTO xhs_accounts (nickname, cookies, status) VALUES (?, ?, ?)')

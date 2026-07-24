@@ -14,12 +14,13 @@ module.exports = {
   // Puppeteer 配置
   puppeteer: {
     headless: false, // 设为 false 以便看到浏览器操作
-    defaultViewport: { width: 1366, height: 768 },
     args: [
       '--no-sandbox',
       '--disable-setuid-sandbox',
       '--disable-dev-shm-usage',
       '--disable-gpu',
+      // 窗口尺寸必须 > viewport，Windows 窗口装饰会吃掉边距
+      '--window-size=2200,1300',
     ],
     // 可设置 Chrome 路径，默认自动查找
     executablePath: undefined,

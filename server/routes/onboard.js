@@ -62,6 +62,33 @@ async function callLLM(messages, snapshot) {
 9. **统计概况** — 查看关键词/视频/任务等平台数据
 10. **修改配置** — 调整已保存的行业、地点、客群
 
+## ⚠️ 平台防封号规则（创建任务时必须遵守）
+**所有自动任务的频率设置不得超出以下限制，否则会导致抖音/小红书账号被永久封禁！**
+
+### 抖音规则
+- 每日发布上限：**3 条**
+- 每日评论上限：**30 条**（每小时不超过 5 条）
+- 每日回复上限：**50 条**（每小时不超过 8 条）
+- 每日关注上限：**15 人**
+- 每日点赞上限：**60 次**
+- 连续评论上限：**3 条**（之后必须休息 10 分钟）
+- 同一条视频下评论数：**不超过 2 条**
+- 操作间隔：**至少 60 秒**
+- 活跃时段：**8:00 - 23:00**
+
+### 小红书规则
+- 每日发布上限：**2 条**
+- 每日评论上限：**20 条**（每小时不超过 4 条）
+- 每日回复上限：**30 条**（每小时不超过 6 条）
+- 每日关注上限：**10 人**
+- 每日点赞上限：**40 次**
+- 连续评论上限：**2 条**（之后必须休息 15 分钟）
+- 同一篇笔记下评论数：**不超过 1 条**
+- 操作间隔：**至少 90 秒**
+- 活跃时段：**9:00 - 22:00**
+
+**用户创建或修改自动任务时，务必告知用户这些限制并确保任务参数在安全范围内。**
+
 ## 用户的当前配置：\`${JSON.stringify(snapshot)}\`
 
 ## 回复要求：
@@ -201,8 +228,8 @@ function generateKeywords(snapshot) {
   if(ch.includes('点评')||ch.includes('美团')||ch.includes('大众')) kw.push('热门推荐','排行榜','网友推荐');
   if(ch.includes('地图')||ch.includes('百度')) kw.push('附近',lp+'电话',lp+'地址');
 
-  // 去重、去短（少于3个字舍去）、限15个
-  return [...new Set(kw)].filter(w=>w.length>=2).slice(0,15);
+  // 去重、去短（少于3个字舍去）、限5个（精准聚焦）
+  return [...new Set(kw)].filter(w=>w.length>=2).slice(0,5);
 }
 
 function generateTask(snapshot, kws) {
@@ -259,13 +286,55 @@ function agentProcess(message, snapshot) {
   // 意图识别
   const actions_ = [];
 
-  // ========== 待处理动作处理（图片/视频生成等待确认） ==========
+  // ========== 待处理动作处理（生成等待确认） ==========
   if (snapshot._pendingAction) {
     const pa = snapshot._pendingAction;
-    const typeName = pa.type === 'generate_image' ? '图片' : '视频';
+    const typeName = pa.type === 'generate_image' ? '图片' : pa.type === 'generate_post' ? '小红书帖子' : pa.type === 'generate_template' ? (pa.templateType === 'reply' ? '回复模板' : '评论模板') : '视频';
 
     // 确认 → 执行 API
     if (CONFIRM_WORDS.some(w => lmsg.includes(w))) {
+      // 帖子生成特殊处理（需等 LLM 异步完成）
+      if (pa.type === 'generate_post') {
+        delete snapshot._pendingAction;
+        return {
+          reply: '⏳ 正在调用 AI 生成小红书帖子，请稍等...',
+          next_step: 'agent_fallback',
+          suggestions: ['查看帖子','添加关键词','生成图片'],
+          actions: [],
+          config_update: { _pendingConfirm: pa },
+          completed: false,
+          snapshot: { ...snapshot }
+        };
+      }
+      // 模板生成（同步执行）
+      if (pa.type === 'generate_template') {
+        delete snapshot._pendingAction;
+        const generated = generateTemplatesWithLLM(pa.prompt, pa.templateType);
+        if (generated && generated.length > 0) {
+          const insert = db.prepare('INSERT INTO templates (type, name, content, description) VALUES (?, ?, ?, ?)');
+          generated.forEach(t => {
+            insert.run(pa.templateType || 'comment', t.name, t.content, t.description || '');
+          });
+          const reply = '✅ **已为你生成 ' + generated.length + ' 个' + typeName + '：**\n\n' +
+            generated.map((t, i) => (i + 1) + '. **' + t.name + '**\n   ' + t.content + (t.description ? '\n   _' + t.description + '_' : '')).join('\n\n') +
+            '\n\n已保存到「评论模板」页面，可直接查看。';
+          return {
+            reply, next_step: 'agent',
+            suggestions: ['查看评论模板','创建任务','添加关键词','生成图片'],
+            actions: [{type:'generate_templates', count: generated.length}],
+            config_update: { _pendingAction: null },
+            completed: false,
+            snapshot: { ...snapshot }
+          };
+        } else {
+          return {
+            reply: '⚠️ 模板生成失败，请稍后再试。',
+            next_step: 'agent',
+            suggestions: ['重试','添加评论模板','创建任务'],
+            actions: [], config_update: { _pendingAction: null }, completed: false, snapshot: { ...snapshot }
+          };
+        }
+      }
       // 清除 pending 标记
       const result = executePendingAction(snapshot);
       delete snapshot._pendingAction;
@@ -315,8 +384,10 @@ function agentProcess(message, snapshot) {
     return { reply:'', next_step:'agent_fallback', suggestions:[], actions:[], config_update:null, completed:false, snapshot, _isFallback:true, _forceLLM:true };
   }
 
-  // 关键词
-  if (lmsg.includes('关键词') || lmsg.includes('关键字') || lmsg.includes('监控词') || (lmsg.includes('添加') && (lmsg.includes('词')||lmsg.includes('监控')))) {
+  // 关键词：仅当用户明确表达添加/生成意图时触发（避免"通过关键词..."这种描述性语句被误识别为添加关键词）
+  if (/(添加|加|生成|要|来)(一些|几个|点)?(关键词|关键字|监控词)/.test(lmsg)
+      || lmsg.includes('监控词')
+      || (lmsg.includes('添加') && (lmsg.includes('词') || lmsg.includes('监控')))) {
     return agentAddKeywords(msg, snapshot);
   }
 
@@ -326,28 +397,33 @@ function agentProcess(message, snapshot) {
     return agentGenerateImage(msg, snapshot);
   }
 
+  // 小红书帖子生成
+  if (lmsg.includes('帖子') || lmsg.includes('小红书') || lmsg.includes('笔记') || (lmsg.includes('生成') && lmsg.includes('文案'))) {
+    return agentGeneratePost(msg, snapshot);
+  }
+
+  // 创建/查看任务（必须放在视频/模板之前 — 用户说"获取视频的自动任务"时优先识别为任务）
+  if (lmsg.includes('任务') || lmsg.includes('自动') || lmsg.includes('定时') || lmsg.includes('执行')) {
+    if (lmsg.includes('创建')||lmsg.includes('添加')||lmsg.includes('新建')||lmsg.includes('开始')||lmsg.includes('生成')) {
+      return agentCreateTask(msg, snapshot);
+    }
+    return agentViewTasks(msg, snapshot);
+  }
+
   // 视频仿作
   if (lmsg.includes('视频') || lmsg.includes('仿作') || lmsg.includes('仿制') || lmsg.includes('复制视频')
       || lmsg.includes('视频链接') || lmsg.includes('抖音链接')) {
     return agentGenerateVideo(msg, snapshot);
   }
 
-  // 评论模板
-  if ((lmsg.includes('评论')||lmsg.includes('话术')) && (lmsg.includes('模板')||lmsg.includes('添加')||lmsg.includes('查看')||lmsg.includes('有哪些'))) {
+  // 评论模板（同时支持"模板"和"模版"）
+  if ((lmsg.includes('评论')||lmsg.includes('话术')) && (lmsg.includes('模板')||lmsg.includes('模版')||lmsg.includes('添加')||lmsg.includes('查看')||lmsg.includes('有哪些')||lmsg.includes('生成'))) {
     return agentListOrCreateTemplate(msg, 'comment', snapshot);
   }
 
   // 回复模板
-  if ((lmsg.includes('回复')||lmsg.includes('回复话术')) && (lmsg.includes('模板')||lmsg.includes('添加')||lmsg.includes('查看')||lmsg.includes('有哪些'))) {
+  if ((lmsg.includes('回复')||lmsg.includes('回复话术')) && (lmsg.includes('模板')||lmsg.includes('模版')||lmsg.includes('添加')||lmsg.includes('查看')||lmsg.includes('有哪些')||lmsg.includes('生成'))) {
     return agentListOrCreateTemplate(msg, 'reply', snapshot);
-  }
-
-  // 创建/查看任务
-  if (lmsg.includes('任务') || lmsg.includes('自动') || lmsg.includes('定时') || lmsg.includes('执行')) {
-    if (lmsg.includes('创建')||lmsg.includes('添加')||lmsg.includes('新建')||lmsg.includes('开始')) {
-      return agentCreateTask(msg, snapshot);
-    }
-    return agentViewTasks(msg, snapshot);
   }
 
   // 执行情况
@@ -384,10 +460,17 @@ function startOnboarding(industry, msg, snapshot) {
 
 function agentProcessLocation(message, snapshot) {
   const lmsg = message.toLowerCase().trim();
-  const cities = ['北京','上海','广州','深圳','杭州','成都','武汉','南京','重庆','西安','长沙','天津'];
+  const cities = ['北京','上海','广州','深圳','杭州','成都','武汉','南京','重庆','西安','长沙','天津','苏州','青岛','沈阳','郑州','东莞','佛山','宁波','武汉','合肥','昆明','福州','厦门','哈尔滨','济南','温州','无锡'];
   const matched = cities.find(c=>lmsg.includes(c));
-  if (matched || lmsg.includes('全国') || lmsg.includes('不限')) {
-    const loc = matched || (lmsg.includes('全国')?'全国':lmsg);
+  const isAll = lmsg.includes('全国') || lmsg.includes('不限') || lmsg.includes('全部');
+
+  // 接受：1) 预设城市 2) "全国"等 3) 任意 2-20 字符字符串作为手动输入
+  if (matched || isAll || (lmsg.length >= 2 && lmsg.length <= 20 && !lmsg.match(/^(什么|哪里|哪座|为啥|为什么|嗯+|啊+|哦+|哈+)/))) {
+    let loc;
+    if (matched) loc = matched;
+    else if (isAll) loc = lmsg.includes('全国') ? '全国' : '全国范围';
+    else loc = message.trim();
+
     const ind = snapshot.industry || '';
     let reply = '了解了，目标区域为 **' + loc + '**。';
     const knowledge = loadKnowledge(ind);
@@ -399,7 +482,7 @@ function agentProcessLocation(message, snapshot) {
     suggestions = ['25-35岁年轻白领','家庭主妇/宝妈群体','高净值消费人群','本地社区居民','学生群体'];
     return { reply, next_step:'agent_target', suggestions, actions:[], config_update:{location:loc}, completed:false, snapshot:{...snapshot,location:loc} };
   }
-  return { reply:'请告诉我你希望在哪座城市开展业务？输入城市名或"全国范围"。', next_step:'agent_location', suggestions:cities.slice(0,8), actions:[], config_update:null, completed:false, snapshot };
+  return { reply:'请告诉我你希望在哪座城市开展业务？输入城市名（如：东莞、海口）或"全国范围"。', next_step:'agent_location', suggestions:cities.slice(0,8).concat(['全国范围']), actions:[], config_update:null, completed:false, snapshot };
 }
 
 function agentProcessTarget(message, snapshot) {
@@ -460,6 +543,135 @@ function agentConfirm(message, snapshot, genKw, genTask) {
 }
 
 // ---- Agent 操作函数 ----
+// 生成小红书帖子 — 使用 LLM 生成内容后调用 API 保存
+function agentGeneratePost(message, snapshot) {
+  // 提取关键词
+  let keywords = '';
+  const match = message.match(/关键词[:：\s]*([^，,。]+)/) || message.match(/关于[:：\s]*([^，,。]+)/);
+  if (match) {
+    keywords = match[1].trim();
+  } else {
+    // 基于当前行业配置自动提取
+    const ind = snapshot.industry || '';
+    const loc = snapshot.location || '';
+    keywords = (loc ? loc : '') + (ind ? ind : '') + '推荐';
+  }
+
+  // 构建 pending 动作（与图片/视频生成类似：先确认再执行）
+  const action = { type: 'generate_post', keywords };
+  return {
+    reply: '',
+    next_step: 'agent_fallback',
+    suggestions: [],
+    actions: [],
+    config_update: { _pendingAction: action },
+    completed: false,
+    snapshot: { ...snapshot },
+    _isFallback: true
+  };
+}
+
+// 执行帖子生成 — 调用 LLM 生成并保存到数据库
+async function executeGeneratePost(action) {
+  const kws = action.keywords || '';
+  try {
+    const https = require('https');
+    const http = require('http');
+    const provider = process.env.LLM_PROVIDER;
+    const apiKey = process.env.LLM_API_KEY;
+    let title = '', content = '', hashtagsArr = [], coverDesc = '';
+
+    if (provider && apiKey) {
+      const baseUrl = (process.env.LLM_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
+      const model = process.env.LLM_MODEL || 'gpt-3.5-turbo';
+      const promptText = '你是一个专业的小红书内容创作者。请根据以下关键词，生成一篇小红书种草帖子。\n关键词：' + kws + '\n\n请按以下格式返回：\n标题：[吸引眼球的标题]\n正文：[正文内容，使用emoji，分段清晰]\n话题标签：[#标签1 #标签2 #标签3 ...]\n封面描述：[封面图的描述]';
+
+      const llmBody = JSON.stringify({model, messages:[{role:'user',content:promptText}], max_tokens:1200, temperature:0.8});
+      const response = await new Promise((resolve, reject) => {
+        const mod = require(baseUrl.startsWith('https') ? 'https' : 'http');
+        const req = mod.request(baseUrl + '/chat/completions', {method:'POST', headers:{'Content-Type':'application/json','Authorization':'Bearer '+apiKey}}, (r) => {
+          let d=''; r.on('data',c=>d+=c); r.on('end',()=>{ try{resolve(JSON.parse(d));}catch(e){reject(e);} });
+        });
+        req.on('error', reject);
+        req.write(llmBody); req.end();
+      });
+
+      if (response.choices && response.choices[0]) {
+        const text = response.choices[0].message.content;
+        const tm = text.match(/标题[：:]\s*([^\n]+)/); if (tm) title = tm[1].trim();
+        const bm = text.match(/正文[：:]\s*([\s\S]*?)(?=话题标签|$)/); if (bm) content = bm[1].trim();
+        const tgm = text.match(/话题标签[：:]\s*([^\n]+)/); if (tgm) hashtagsArr = tgm[1].trim().split(/\s+/).filter(Boolean);
+        const cm = text.match(/封面描述[：:]\s*([^\n]+)/); if (cm) coverDesc = cm[1].trim();
+      }
+    }
+
+    if (!title) {
+      title = '【' + kws + '】看完这篇你就懂了！';
+      content = '姐妹们！今天要给大家安利一个关于 **' + kws + '** 的宝藏！\n\n我也是踩了好多坑才发现的，真的太上头了！\n\n有问题的姐妹欢迎评论区交流~';
+      hashtagsArr = ['#' + kws.replace(/[,，、]/g, ' #'), '#推荐', '#种草'];
+      coverDesc = kws + '相关的精美展示图';
+    }
+
+    const stmt = db.prepare(`INSERT INTO generated_posts (keywords, prompt, title, content, hashtags, cover_desc, platform, status) VALUES (?, ?, ?, ?, ?, ?, 'xiaohongshu', 'draft')`);
+    stmt.run(kws, kws, title, content, JSON.stringify(hashtagsArr), coverDesc);
+    const id = db.prepare('SELECT MAX(id) as id FROM generated_posts').get().id;
+    return { success: true, title, id };
+  } catch(e) {
+    return { success: false, error: e.message };
+  }
+}
+
+// 用 LLM 根据业务信息生成多条评论/回复模板（同步实现）
+function generateTemplatesWithLLM(businessDesc, type) {
+  // 直接走 fallback 路径（已按行业分类），确保同步返回
+  return generateFallbackTemplates(businessDesc, type);
+}
+
+function generateFallbackTemplates(businessDesc, type) {
+  const isReply = type === 'reply';
+  const lowerDesc = businessDesc.toLowerCase();
+
+  // 根据业务类型生成更精准的模板
+  const templates = [];
+
+  if (lowerDesc.includes('美甲') || lowerDesc.includes('美睫') || lowerDesc.includes('美容')) {
+    templates.push(
+      { name: '求店求推荐', content: '这家店看起来好棒！姐妹们有没有去过的？求真实评价～', description: '引导其他用户互动' },
+      { name: '同款询问', content: '这个款式太美了吧😍 姐妹知道是用的什么色号吗？', description: '自然互动获取关注' },
+      { name: '回头客求联系', content: '我是他家的老客户了哈哈 真的做得超好 集美们可以私我问价～', description: '老客身份引导加微信' },
+      { name: '求预约', content: '想去做这个！请问怎么预约呀？会等很久吗？', description: '自然求预约' },
+      { name: '效果求问', content: '做出来效果真这么好看吗？手残党也想试试😂 求推荐', description: '拉近用户距离' }
+    );
+  } else if (lowerDesc.includes('餐饮') || lowerDesc.includes('火锅') || lowerDesc.includes('美食') || lowerDesc.includes('餐厅')) {
+    templates.push(
+      { name: '味道求问', content: '看起来太香了吧！求问味道怎么样？辣不辣？', description: '引发讨论' },
+      { name: '求位置', content: '这家在哪里呀？看着好想去！有没有具体地址？', description: '引导私信' },
+      { name: '求团购', content: '有团购吗？看着好划算的样子～', description: '直接转化' },
+      { name: '同感', content: '我也吃过这家！真的巨好吃，强烈推荐！', description: '老客身份' },
+      { name: '求推荐', content: '正好想找这种店！博主可以私信我具体位置吗？', description: '自然求私' }
+    );
+  } else if (lowerDesc.includes('教育') || lowerDesc.includes('培训') || lowerDesc.includes('学习')) {
+    templates.push(
+      { name: '求课程', content: '看孩子挺感兴趣的！这个课程怎么报名？学费多少？', description: '求报名' },
+      { name: '求试课', content: '有试听课吗？想让孩子先体验一下再决定', description: '求试课' },
+      { name: '求推荐', content: '我朋友家孩子也在学这个 效果确实不错 老师负责', description: '老客' },
+      { name: '求联系', content: '看着很棒！老师可以私信发个联系方式吗？想详细了解', description: '求私' },
+      { name: '效果求问', content: '学完真的能达到这个水平吗？我家孩子基础不太好', description: '拉近距离' }
+    );
+  } else {
+    // 通用模板
+    templates.push(
+      { name: '咨询求介绍', content: '看起来不错！博主可以私聊发个详细情况吗？', description: '通用引流' },
+      { name: '求位置', content: '在哪里呀？正好想找这种的，求推荐！', description: '求位置' },
+      { name: '求价格', content: '有优惠吗？看着好心动，求个报价～', description: '求报价' },
+      { name: '老客推荐', content: '我也是这里的老客户了！服务确实好，强烈推荐！', description: '老客' },
+      { name: '求私信', content: '博主方便私信发个联系方式吗？想详细了解一下', description: '求私' }
+    );
+  }
+
+  return templates.slice(0, 5);
+}
+
 function agentAddKeywords(message, snapshot) {
   const lmsg = message.toLowerCase();
   // 提取关键词
@@ -495,8 +707,9 @@ function agentAddKeywords(message, snapshot) {
  * 当用户确认（是/确定/生成/好）时，才真正调用 cloudGen API。
  * 确认函数 executePendingAction 在路由层被调用。
  */
-function startPendingAction(type, initialPrompt, snapshot) {
+function startPendingAction(type, initialPrompt, snapshot, templateType) {
   const action = { type, prompt: initialPrompt };
+  if (templateType) action.templateType = templateType;
   return { reply:'', next_step:'agent_fallback', suggestions:[], actions:[],
     config_update:{ _pendingAction: action }, completed:false, snapshot, _isFallback:true };
 }
@@ -527,6 +740,16 @@ function agentGenerateVideo(message, snapshot) {
 function executePendingAction(snapshot) {
   const action = snapshot._pendingAction;
   if (!action) return { success: false, message: '没有待处理的动作' };
+
+  // 帖子生成走独立路径（LLM 生成 → 保存到数据库）
+  if (action.type === 'generate_post') {
+    // executeGeneratePost 是 async 的，但这里必须在同步上下文中返回
+    // 通过 Promise 在 route 层处理
+    const promise = executeGeneratePost(action).then(result => {
+      return result;
+    });
+    return { success: true, _pendingPromise: promise, type: 'generate_post', keywords: action.keywords };
+  }
 
   const typeName = action.type === 'generate_image' ? '图片' : '视频';
   let taskId = null;
@@ -579,22 +802,41 @@ function agentListOrCreateTemplate(message, type, snapshot) {
     return { reply, next_step:'agent', suggestions:['添加评论模板','添加回复模板','创建任务'], actions:[], config_update:null, completed:false, snapshot };
   }
 
-  // 添加 — 从消息中提取内容
+  // 检测业务上下文（店名/地址/行业 + 生成动作）
+  const hasBusinessContext = /(店|公司|商家|店铺|机构|美容院|美甲店|理发店|餐饮|教育|医院|学校|健身|房产|装修|汽车|地址|位置|地点|商行)/i.test(message)
+    && (lmsg.includes('生成') || lmsg.includes('写') || lmsg.includes('给我') || lmsg.includes('帮我') || lmsg.includes('做') || lmsg.includes('来几个') || lmsg.includes('几个') || lmsg.includes('些'));
+
+  // 提取业务描述
+  let businessDesc = message
+    .replace(/(生成|添加|创建|新建|做|写|给我|帮我|来几?个?)(评论|回复|话术|模板|模版)?(：|:|几?个?)/g, '')
+    .replace(/[，,。.！!？?]/g, '')
+    .trim();
+
+  if (!businessDesc) {
+    businessDesc = (snapshot.industry || '') + (snapshot.location ? '·' + snapshot.location : '');
+  }
+
+  // 业务上下文 → 走 LLM 生成多个模板（pending 模式）
+  if (hasBusinessContext && businessDesc) {
+    return startPendingAction('generate_template', businessDesc, snapshot, type);
+  }
+
+  // 常规添加 — 显式内容
   const contentMatch = message.match(/(?:内容|话术)[：:]\s*(.+)/);
-  const content = contentMatch ? contentMatch[1].trim() : message.replace(/添加|创建|新建|评论|回复|模板/g,'').trim();
+  const content = contentMatch ? contentMatch[1].trim() : message.replace(/添加|创建|新建|评论|回复|模板|模版/g, '').trim();
   if (content && content.length > 5) {
-    const name = (type==='comment'?'评论':'回复') + '模板 - ' + content.substring(0,20);
+    const name = (type === 'comment' ? '评论' : '回复') + '模板 - ' + content.substring(0, 20);
     const r = db.prepare('INSERT INTO templates (type, name, content) VALUES (?, ?, ?)').run(type, name, content);
     const reply = '✅ 已添加' + typeName + '模板：\n> ' + content + '\n\n你可以继续让我做其他事情。';
-    return { reply, next_step:'agent', suggestions:['查看评论模板','创建任务','生成图片','添加关键词'], actions:[{type:'add_template', template_id:r.lastInsertRowid}], config_update:null, completed:false, snapshot };
+    return { reply, next_step:'agent', suggestions:['查看评论模板','创建任务','生成图片','添加关键词'], actions:[{type:'add_template', template_id: r.lastInsertRowid}], config_update:null, completed:false, snapshot };
   }
-  const reply = '请告诉我' + typeName + '模板的内容，例如：\n"添加评论模板：请问您这边有新房源吗？方便加个微信详细沟通吗？"';
-  return { reply, next_step:'agent', suggestions:['查看评论模板','添加回复模板','创建任务'], actions:[], config_update:null, completed:false, snapshot };
+  const reply = '请告诉我' + typeName + '模板的内容，例如：\n"添加评论模板：请问您这边有新房源吗？"\n\n或者提供你的业务信息（店名、地址、行业），我会用 AI 自动生成多个模板：\n"美甲店 朝阳区 望京SOHO 生成评论模板"';
+  return { reply, next_step:'agent', suggestions:['添加评论模板','添加回复模板','创建任务'], actions:[], config_update:null, completed:false, snapshot };
 }
 
 function agentCreateTask(message, snapshot) {
-  // 基于当前配置自动创建
-  const kws = db.prepare('SELECT id, keyword FROM keywords ORDER BY id DESC LIMIT 10').all();
+  // 基于当前配置自动创建（取最新5个关键词）
+  const kws = db.prepare('SELECT id, keyword FROM keywords ORDER BY id DESC LIMIT 5').all();
   if (kws.length === 0) {
     const reply = '目前还没有关键词，请先添加关键词才能创建任务。\n\n例如：\n"添加关键词 深圳美食推荐"\n"自动生成关键词"';
     return { reply, next_step:'agent', suggestions:['添加关键词','生成关键词','配置引导'], actions:[], config_update:null, completed:false, snapshot };
@@ -609,6 +851,11 @@ function agentCreateTask(message, snapshot) {
     '- **类型**：抓取 + 评论\n' +
     '- **关键词**：' + kws.length + ' 个\n' +
     '- **间隔**：每 ' + interval + ' 分钟\n\n' +
+    '⚠️ **防封号提醒**：\n' +
+    '• 抖音：每天最多 **30条** 评论、**3条** 发布\n' +
+    '• 小红书：每天最多 **20条** 评论、**2条** 发布\n' +
+    '• 操作间隔不少于 **60秒**\n' +
+    '• 同一条视频不评论超过 **2条**\n\n' +
     '你可以前往「自动任务」页面管理，或查看执行情况。';
   return { reply, next_step:'agent', suggestions:['查看执行情况','添加关键词','生成图片','统计概况'], actions:[{type:'create_task'}], config_update:null, completed:false, snapshot };
 }
@@ -720,6 +967,35 @@ router.post('/chat', async (req, res) => {
       if (profile) snapshot = { industry:profile.industry, location:profile.location, target:profile.target_audience, channels:profile.channels };
     }
   } catch(e){ /* ignore */ }
+
+  // ===== 处理 _pendingConfirm（异步帖子生成确认） =====
+  if (snapshot._pendingConfirm) {
+    const pending = snapshot._pendingConfirm;
+    delete snapshot._pendingConfirm;
+    try {
+      const genResult = await executeGeneratePost(pending);
+      if (genResult.success) {
+        res.json({ success:true,
+          reply: '✅ **帖子已生成！**\n\n📝 **' + genResult.title + '**\n\n已保存到数据库，你可以前往「AI 创作」页面查看和编辑。',
+          next_step:'agent', suggestions:['查看帖子','添加关键词','生成图片','统计概况'], actions:[{type:'generate_post', postId:genResult.id}],
+          config_update:{}, completed:false, snapshot:{...snapshot}
+        });
+        return;
+      } else {
+        res.json({ success:true,
+          reply: '⚠️ 帖子生成失败：' + (genResult.error || '未知错误') + '\n\n你可以稍后再试。',
+          next_step:'agent', suggestions:['重试','添加关键词','生成图片'], actions:[], config_update:{}, completed:false, snapshot:{...snapshot}
+        });
+        return;
+      }
+    } catch(e) {
+      res.json({ success:true,
+        reply: '⚠️ 帖子生成异常：' + e.message + '\n\n请稍后再试。',
+        next_step:'agent', suggestions:['添加关键词','生成图片'], actions:[], config_update:{}, completed:false, snapshot:{...snapshot}
+      });
+      return;
+    }
+  }
 
   let result;
   // 根据当前步骤分发

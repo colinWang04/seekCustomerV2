@@ -47,7 +47,8 @@ router.get('/auth/url', async (req, res) => {
 
 router.get('/keywords', (req, res) => {
   const page = parseInt(req.query.page) || 1;
-  const limit = parseInt(req.query.limit) || 20;
+  // 注意：parseInt('0') || 20 === 20，因为 0 是 falsy；必须用 ?? 而不是 ||
+  const limit = req.query.limit !== undefined ? parseInt(req.query.limit) : 20;
 
   const total = db.prepare('SELECT COUNT(*) as count FROM keywords').get().count;
 
@@ -205,7 +206,8 @@ router.post('/reply', async (req, res) => {
 
 router.get('/templates', (req, res) => {
   const page = parseInt(req.query.page) || 1;
-  const limit = parseInt(req.query.limit) || 12;
+  // 注意：parseInt('0') || 12 === 12，因为 0 是 falsy；必须用 ?? 或 !== undefined
+  const limit = req.query.limit !== undefined ? parseInt(req.query.limit) : 12;
   const type = req.query.type || '';
 
   let where = '';
@@ -279,6 +281,9 @@ router.get('/tasks', (req, res) => {
 router.post('/tasks', (req, res) => {
   const { name, type, keyword_ids, template_id, schedule, interval_minutes, max_executions, status } = req.body;
   if (!name || !type) return res.status(400).json({ success: false, message: '任务名称和类型不能为空' });
+  if (!Array.isArray(keyword_ids) || keyword_ids.length === 0) {
+    return res.status(400).json({ success: false, message: '请至少关联一个关键词' });
+  }
 
   const info = db.prepare(`
     INSERT INTO tasks (name, type, keyword_ids, template_id, schedule, interval_minutes, max_executions, status)
@@ -320,7 +325,7 @@ router.put('/tasks/:id', (req, res) => {
 
   if (updates.length === 0) return res.status(400).json({ success: false, message: '没有要更新的字段' });
 
-  updates.push('updated_at = CURRENT_TIMESTAMP');
+  updates.push("updated_at = datetime('now','localtime')");
   params.push(req.params.id);
 
   db.prepare(`UPDATE tasks SET ${updates.join(', ')} WHERE id = ?`).run(...params);
@@ -535,7 +540,21 @@ router.post('/xhs/login', async (req, res) => {
 // 检查小红书登录状态
 router.get('/xhs/status', (req, res) => {
   const account = db.prepare("SELECT * FROM xhs_accounts WHERE status='online' ORDER BY updated_at DESC LIMIT 1").get();
-  res.json({ success: true, loggedIn: !!account, account });
+  res.json({ success: true, loggedIn: !!account, account: account || null });
+});
+
+// 捕获小红书浏览器登录态 — 仅在登录轮询时调用（会检查浏览器 cookies）
+router.post('/xhs/capture-session', async (req, res) => {
+  try {
+    const result = await xhs.xhsCheckLogin().catch(() => ({ loggedIn: false }));
+    if (result.loggedIn) {
+      const account = db.prepare("SELECT * FROM xhs_accounts WHERE status='online' ORDER BY updated_at DESC LIMIT 1").get();
+      return res.json({ success: true, loggedIn: true, account });
+    }
+    res.json({ success: true, loggedIn: false });
+  } catch (e) {
+    res.json({ success: true, loggedIn: false });
+  }
 });
 
 // 搜索小红书帖子
@@ -753,6 +772,119 @@ router.get('/gen/queue', (req, res) => {
 });
 
 // ========================================
+// AI 生成帖子（小红书/抖音）
+// ========================================
+
+// POST /api/gen/post - 用 LLM 生成帖子内容，保存到数据库
+router.post('/gen/post', async (req, res) => {
+  const { keywords } = req.body;
+  if (!keywords || !keywords.trim()) return res.status(400).json({ success: false, message: '需要关键词' });
+
+  try {
+    // 用配置的 LLM 生成帖子内容（如果未配置则用模板）
+    let title = '', content = '', hashtags = [], coverDesc = '';
+    const provider = process.env.LLM_PROVIDER;
+    const apiKey = process.env.LLM_API_KEY;
+
+    if (provider && apiKey) {
+      // 有 LLM 配置 → 调用大模型生成
+      const baseUrl = (process.env.LLM_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
+      const model = process.env.LLM_MODEL || 'gpt-3.5-turbo';
+      const promptTemplate = `你是一个专业的小红书内容创作者。请根据以下关键词，生成一篇小红书种草帖子。
+关键词：${keywords}
+
+请按以下格式返回：
+---
+标题：[吸引眼球的标题]
+正文：[正文内容，使用小红书风格，适当使用emoji，分段清晰]
+话题标签：[#标签1 #标签2 #标签3 ...]
+封面描述：[封面图的描述，用于AI绘图]
+---
+
+要求：
+- 标题要吸引眼球，有数字或疑问更有吸引力
+- 正文使用小红书风格，适当使用emoji，每段不要超过3行
+- 至少3个相关话题标签
+- 封面描述用于AI生成配图，描述要详细`;
+
+      const response = await new Promise((resolve, reject) => {
+        const https = require(baseUrl.startsWith('https') ? 'https' : 'http');
+        const body = JSON.stringify({
+          model, messages: [{ role: 'user', content: promptTemplate }],
+          max_tokens: 1200, temperature: 0.8
+        });
+        const req = https.request(baseUrl + '/chat/completions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey }
+        }, (resp) => {
+          let data = '';
+          resp.on('data', c => data += c);
+          resp.on('end', () => { try { resolve(JSON.parse(data)); } catch(e) { reject(e); } });
+        });
+        req.on('error', reject);
+        req.write(body);
+        req.end();
+      });
+
+      if (response.choices && response.choices[0]) {
+        const text = response.choices[0].message.content;
+        // 解析结构化输出
+        const titleMatch = text.match(/标题[：:]\s*(.+)/);
+        if (titleMatch) title = titleMatch[1].trim();
+        const bodyMatch = text.match(/正文[：:]\s*([\s\S]*?)(?=话题标签|$)/);
+        if (bodyMatch) content = bodyMatch[1].trim();
+        const tagMatch = text.match(/话题标签[：:]\s*([^\n]+)/);
+        if (tagMatch) hashtags = tagMatch[1].trim().split(/\s+/).filter(Boolean);
+        const coverMatch = text.match(/封面描述[：:]\s*(.+)/);
+        if (coverMatch) coverDesc = coverMatch[1].trim();
+      }
+    }
+
+    // 如果 LLM 未配置或解析失败，使用模板生成
+    if (!title) {
+      title = '【' + keywords + '】看完这篇你就懂了！';
+      content = '姐妹们！今天要给大家安利一个宝藏！\n\n' +
+        '关于 **' + keywords + '**，我真的忍不住要分享出来~' +
+        '\n\n我也是踩了好多坑才发现的，用了之后真的回不去了！' +
+        '\n\n如果你也在找，一定要试试看！' +
+        '\n\n有问题的姐妹欢迎评论区问我~关注我获取更多分享！';
+      hashtags = ['#' + keywords.replace(/[,，、]/g, ' #')];
+      coverDesc = keywords + '相关的精美展示图';
+    }
+
+    // 保存到数据库
+    const result = db.prepare(
+      `INSERT INTO generated_posts (keywords, prompt, title, content, hashtags, cover_desc, platform, status)
+       VALUES (?, ?, ?, ?, ?, ?, 'xiaohongshu', 'draft')`
+    ).run(keywords, keywords, title, content, JSON.stringify(hashtags), coverDesc);
+
+    const post = db.prepare('SELECT * FROM generated_posts WHERE id = ?').get(result.lastInsertRowid);
+
+    res.json({ success: true, data: post });
+  } catch (error) {
+    console.error('生成帖子失败:', error.message);
+    res.status(500).json({ success: false, message: '生成失败: ' + error.message });
+  }
+});
+
+// GET /api/gen/posts - 获取已生成的帖子列表
+router.get('/gen/posts', (req, res) => {
+  const page = parseInt(req.query.page) || 1;
+  // 注意：parseInt('0') || 20 === 20，因为 0 是 falsy
+  const limit = req.query.limit !== undefined ? parseInt(req.query.limit) : 20;
+  const offset = (page - 1) * limit;
+  const total = db.prepare('SELECT COUNT(*) as count FROM generated_posts').get().count;
+  const data = db.prepare('SELECT * FROM generated_posts ORDER BY id DESC LIMIT ? OFFSET ?').all(limit, offset);
+  res.json({ success: true, data, total, page, limit });
+});
+
+// DELETE /api/gen/posts/:id - 删除帖子
+router.delete('/gen/posts/:id', (req, res) => {
+  db.prepare('DELETE FROM generated_posts WHERE id = ?').run(req.params.id);
+  res.json({ success: true });
+});
+
+// ========================================
 // 微信验证 & 好友请求
 // ========================================
 
@@ -893,6 +1025,21 @@ router.get('/wechat/requests', (req, res) => {
     const total = db.prepare('SELECT COUNT(*) as total FROM wechat_requests').get().total;
     res.json({ success: true, data, total, page: parseInt(page), pageSize: parseInt(pageSize) });
   } catch (error) { res.status(500).json({ success: false, message: error.message }); }
+});
+
+// ========================================
+// 平台防封号规则
+// ========================================
+router.get('/platform-rules', (req, res) => {
+  const fs = require('fs');
+  const path = require('path');
+  const rulesPath = path.join(__dirname, '..', '..', 'data', 'platform_rules.json');
+  try {
+    const rules = JSON.parse(fs.readFileSync(rulesPath, 'utf-8'));
+    res.json({ success: true, data: rules });
+  } catch(e) {
+    res.json({ success: true, data: {} });
+  }
 });
 
 module.exports = router;

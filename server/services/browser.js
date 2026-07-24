@@ -36,6 +36,26 @@ async function launchBrowser() {
 }
 
 /**
+ * 强制重置浏览器会话（关闭旧浏览器，下次 getMainPage 时会新建）
+ * 每次新操作前调用，避免被抖音反爬标记同一会话
+ */
+async function resetBrowser() {
+  try {
+    if (currentPage && !currentPage.isClosed()) {
+      await currentPage.close();
+    }
+  } catch(e) { /* ignore */ }
+  try {
+    if (browser && browser.isConnected()) {
+      await browser.close();
+    }
+  } catch(e) { /* ignore */ }
+  browser = null;
+  currentPage = null;
+  console.log('[browser] 浏览器已关闭，下次操作将新建会话');
+}
+
+/**
  * 获取或创建主页面
  */
 async function getMainPage() {
@@ -47,7 +67,14 @@ async function getMainPage() {
   currentPage = pages[0] || await b.newPage();
   // 设置更像真实用户的 viewport / UA
   try {
-    await currentPage.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
+    // 视口要大：抖音新版左侧菜单 + 右侧评论侧边栏 + 底部评论区，需要宽高都够
+    await currentPage.setViewport({ width: 1920, height: 1080, deviceScaleFactor: 1 });
+    // 确保页面内容溢出时显示滚动条（抖音部分容器 overflow:hidden 会切掉内容）
+    await currentPage.evaluateOnNewDocument(() => {
+      const style = document.createElement('style');
+      style.textContent = 'html, body { overflow: auto !important; } [class*="fixed"] { max-height: 100vh; overflow-y: auto !important; }';
+      document.head.appendChild(style);
+    });
     await currentPage.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36');
   } catch (e) { /* ignore */ }
   return currentPage;
@@ -93,7 +120,7 @@ async function checkLogin() {
     }
 
     if (existing) {
-      db.prepare('UPDATE accounts SET nickname = ?, cookies = ?, status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+      db.prepare('UPDATE accounts SET nickname = ?, cookies = ?, status = ?, updated_at = datetime(\'now\',\'localtime\') WHERE id = ?')
         .run(nickname, cookieStr, 'online', existing.id);
     } else {
       db.prepare('INSERT INTO accounts (nickname, cookies, status) VALUES (?, ?, ?)')
@@ -179,27 +206,36 @@ function sleep(ms) {
 /**
  * 在页面中模拟人类输入文字
  * @param {Page} page - Puppeteer page
- * @param {string|ElementHandle} target - CSS选择器 或 已找到的 ElementHandle
+ * @param {string|ElementHandle|null} target - CSS选择器 / ElementHandle / null（使用键盘事件）
  * @param {string} text - 要输入的文字
  */
 async function humanType(page, target, text) {
-  let el;
-  if (typeof target === 'string') {
-    el = await page.$(target);
-    if (!el) throw new Error(`未找到元素: ${target}`);
+  if (target) {
+    // 用 ElementHandle.type（自动聚焦 + 逐字输入，对 contenteditable 和 textarea 都有效）
+    let el;
+    if (typeof target === 'string') {
+      el = await page.$(target);
+      if (!el) throw new Error(`未找到元素: ${target}`);
+    } else {
+      el = target;
+    }
+    await el.click({ delay: randomDelay(100, 300) });
+    await sleep(randomDelay(300, 600));
+    for (const char of text) {
+      await el.type(char, { delay: randomDelay(50, 150) });
+    }
   } else {
-    el = target;
-  }
-  await el.click({ delay: randomDelay(100, 300) });
-  await sleep(randomDelay(300, 600));
-  for (const char of text) {
-    await el.type(char, { delay: randomDelay(50, 150) });
+    // target 为 null → 纯键盘输入（适用于已经通过坐标点击聚焦的输入框）
+    for (const char of text) {
+      await page.keyboard.type(char, { delay: randomDelay(60, 160) });
+    }
   }
 }
 
 module.exports = {
   launchBrowser,
   getMainPage,
+  resetBrowser,
   startLogin,
   checkLogin,
   restoreSession,

@@ -166,6 +166,21 @@ db.exec(`
     scraped_at DATETIME DEFAULT (datetime('now','localtime'))
   );
 
+  -- 生成的小红书帖子（AI创作）
+  CREATE TABLE IF NOT EXISTS generated_posts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    keywords TEXT,
+    prompt TEXT,
+    title TEXT,
+    content TEXT,
+    hashtags TEXT,           -- JSON 数组
+    cover_desc TEXT,
+    platform TEXT DEFAULT 'xiaohongshu',  -- xiaohongshu / douyin
+    status TEXT DEFAULT 'draft',          -- draft / published
+    created_at DATETIME DEFAULT (datetime('now','localtime')),
+    updated_at DATETIME DEFAULT (datetime('now','localtime'))
+  );
+
   -- 小红书评论
   CREATE TABLE IF NOT EXISTS xhs_comments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -322,5 +337,44 @@ try {
   if (!tmplCols.includes('name')) db.exec("ALTER TABLE templates ADD COLUMN name TEXT DEFAULT ''");
   if (!tmplCols.includes('description')) db.exec("ALTER TABLE templates ADD COLUMN description TEXT DEFAULT ''");
 } catch(e) { console.error('Migration error:', e.message); }
+
+// ========== 迁移：去重 keywords 表中的重复关键词 ==========
+try {
+  // 找出所有有重复名称的关键词
+  const dupGroups = db.prepare('SELECT keyword, COUNT(*) as cnt FROM keywords GROUP BY keyword HAVING cnt > 1').all();
+  if (dupGroups.length > 0) {
+    console.log(`[migration] 发现 ${dupGroups.length} 组重复关键词，正在合并...`);
+    const tx = db.transaction(() => {
+      for (const group of dupGroups) {
+        // 取最新的 ID（ORDER BY id DESC 第一条）
+        const latest = db.prepare('SELECT id, keyword FROM keywords WHERE keyword = ? ORDER BY id DESC LIMIT 1').get(group.keyword);
+        // 找出所有旧 ID（排除最新）
+        const oldIds = db.prepare('SELECT id FROM keywords WHERE keyword = ? AND id != ? ORDER BY id').all(group.keyword, latest.id).map(r => r.id);
+        if (oldIds.length === 0) continue;
+
+        // 将 videos.keyword_id 从旧 ID 更新到最新 ID
+        for (const oldId of oldIds) {
+          const affected = db.prepare('UPDATE videos SET keyword_id = ? WHERE keyword_id = ?').run(latest.id, oldId).changes;
+          if (affected > 0) console.log(`[migration]   视频 ${affected} 条: keyword_id ${oldId} → ${latest.id} (${group.keyword})`);
+        }
+
+        // 删除旧 ID 的关键词记录
+        for (const oldId of oldIds) {
+          db.prepare('DELETE FROM keywords WHERE id = ?').run(oldId);
+        }
+        console.log(`[migration]   ✅ 合并完成: 旧ID [${oldIds.join(',')}] → ${latest.id}, 已删除`);
+      }
+    });
+    tx();
+  }
+} catch(e) { console.error('[migration] 关键词去重失败:', e.message); }
+
+// ========== 迁移：给 keywords.keyword 加 UNIQUE 约束 ==========
+try {
+  // SQLite 不支持直接 ALTER TABLE ADD CONSTRAINT，需要重建表
+  // 先在现有表上建立 UNIQUE 索引（推荐做法，比重建表更安全）
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_keywords_unique ON keywords(keyword)');
+  console.log('[migration] ✅ keywords 唯一索引已建立');
+} catch(e) { console.error('[migration] 建立唯一索引失败:', e.message); }
 
 module.exports = db;

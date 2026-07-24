@@ -118,7 +118,8 @@ async function searchAndScrape(keyword, options = {}) {
 
   try {
     // 获取或创建关键词记录
-    keywordRecord = db.prepare('SELECT id FROM keywords WHERE keyword = ?').get(keyword);
+    // 按 id DESC 取最新一条记录（避免重复关键词导致取到旧 ID）
+    keywordRecord = db.prepare('SELECT id FROM keywords WHERE keyword = ? ORDER BY id DESC').get(keyword);
     if (!keywordRecord) {
       const info = db.prepare('INSERT INTO keywords (keyword, sort_type) VALUES (?, ?)').run(keyword, sortType);
       keywordRecord = { id: info.lastInsertRowid };

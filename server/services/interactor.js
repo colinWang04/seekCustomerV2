@@ -20,18 +20,14 @@ async function findInputElement(page, selectors) {
 }
 
 /**
- * 滚动到页面底部评论区，激活输入框
- * 核心思路：先滚动到最底部让视频移出视口，然后直接找输入框，找不到就点底部区域
+ * 原始评论区激活方式：滚动到页面底部，找到并点击输入框
  */
 async function activateCommentInput(page) {
-  // 滚动到页面最底部（确保视频不在视口内）
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await browserService.sleep(2000);
-  // 再滚一次（有些页面底部是动态加载的）
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await browserService.sleep(1000);
 
-  // 直接尝试找输入框（激活前可能已有占位元素）
   const inputCheck = await page.evaluate(() => {
     const selectors = [
       '[contenteditable="true"]', 'textarea',
@@ -51,32 +47,25 @@ async function activateCommentInput(page) {
   });
 
   if (inputCheck) {
-    console.log(`[interactor] 直接点击输入框`);
     await page.mouse.click(inputCheck.x, inputCheck.y, { delay: 200 });
     await browserService.sleep(1000);
     return true;
   }
 
-  // 没找到输入框：点击底部固定评论区区域（页脚上方）
   const bottomClick = await page.evaluate(() => {
     const h = document.documentElement.scrollHeight;
     const vh = window.innerHeight;
-    // 计算最底部可见区域的中间偏左位置
     const scrollBottom = window.scrollY + vh;
-    // 如果到底了，点可见区域的底部中央
     if (scrollBottom >= h - 50) {
       return { x: window.innerWidth / 2, y: vh - 60 };
     }
     return null;
   });
-
   if (bottomClick) {
     await page.mouse.click(bottomClick.x, bottomClick.y, { delay: 300 });
-    console.log(`[interactor] 点击底部评论区 (${bottomClick.x}, ${bottomClick.y})`);
     await browserService.sleep(1500);
     return true;
   }
-
   return false;
 }
 
@@ -101,65 +90,108 @@ async function waitForStablePage(page, timeout = 15000) {
 }
 
 /**
- * 安全导航到目标页面（自动处理重定向，支持 retry）
+ * 安全导航到视频页面
+ *
+ * 核心难点：抖音将 /video/xxx 全量 302 → /note/xxx，
+ * 且客户端 React Router 也会自动跳转到 /note/。
+ *
+ * 策略：因为无法阻止跳转，直接接受 /note/ 页面，
+ * 然后用手机版 UA 重新加载（手机端评论区布局不同，有输入框）。
  */
 async function safeNavigate(page, targetUrl, maxRetries = 2) {
-  const isVideoUrl = (url) => url.includes('/video/') || url.includes('/note/');
+  const isContentUrl = (url) => url.includes('/video/') || url.includes('/note/');
+  const videoId = targetUrl.match(/\/(video|note)\/(\d+)/)?.[2];
+  const fullVideoUrl = `https://www.douyin.com/video/${videoId}`;
 
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    if (attempt > 0) console.log(`[interactor] 导航重试 #${attempt}`);
-    try {
-      await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
-      const finalUrl = await waitForStablePage(page);
-      if (isVideoUrl(finalUrl)) return finalUrl;
-
-      // 被重定向了：如果当前在首页，用 SPA 方式跳转
-      const currentUrl = finalUrl;
-      if (currentUrl.includes('douyin.com') && !currentUrl.includes('/login')) {
-        console.log(`[interactor] 尝试 SPA 方式跳转到视频`);
-        try {
-          await page.evaluate((url) => { window.location.href = url; }, targetUrl);
-          await browserService.sleep(3000);
-          const spaUrl = await waitForStablePage(page);
-          if (isVideoUrl(spaUrl)) return spaUrl;
-        } catch(e) { /* ignore */ }
-      }
-    } catch (e) {
-      console.log(`[interactor] 导航异常: ${e.message}`);
+  if (!videoId) {
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
+        return await waitForStablePage(page);
+      } catch(e) { /* ignore */ }
+      await browserService.sleep(2000);
     }
-    // 等待后重试
+    throw new Error(`无法导航到页面: ${targetUrl}`);
+  }
+
+  // 先到 douyin.com 首页（为了在相同域下清除重定向标记）
+  try {
+    await page.goto('https://www.douyin.com/', { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await browserService.sleep(2000);
+    // 抖音将跳转标记存储在 cookie / localStorage / sessionStorage 中。
+    // 新开的浏览器窗口没这些标记 → 不跳转；同一个窗口二次访问 → 有标记 → 跳转。
+    // 需要清除这些标记（保留登录态 sessionid / passport_csrf_token）
+    await page.evaluate(() => {
+      // 保留的登录 cookie 名称
+      const keepCookies = ['sessionid', 'passport_csrf_token', 'sid', 'uid_tt', 'uid_tt_ss', 'login_flag'];
+      // 清除所有 localStorage
+      localStorage.clear();
+      // 清除所有 sessionStorage
+      sessionStorage.clear();
+      // 清除非登录 cookies
+      document.cookie.split(';').forEach(c => {
+        const name = c.split('=')[0].trim();
+        if (name && !keepCookies.includes(name)) {
+          // 把 cookie 过期时间设为过去
+          document.cookie = `${name}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;domain=.douyin.com`;
+          document.cookie = `${name}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;domain=www.douyin.com`;
+        }
+      });
+    });
+    console.log(`[interactor] 已清除抖音站点重定向标记（保留登录态）`);
+  } catch(e) { /* ignore */ }
+
+  // 直接导航到视频页（站点标记已清，应不会跳转到 /note/）
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      await page.goto(fullVideoUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
+      const url = await waitForStablePage(page);
+      const isOk = isContentUrl(url);
+      console.log(`[interactor] 导航 ${isOk ? '✅' : '❌'}: ${(url || '').substring(0, 80)}`);
+      if (isOk) return url;
+    } catch(e) { /* ignore */ }
     await browserService.sleep(2000);
   }
-  throw new Error(`无法导航到视频页面: ${targetUrl}`);
+
+  // 兜底：返回最终 URL
+  const finalUrl = page.url();
+  console.log(`[interactor] 最终 URL: ${finalUrl.substring(0, 80)}`);
+  return finalUrl;
 }
 
 /**
  * 在指定视频下发表评论
+ * 每次操作都重置浏览器会话（关闭旧浏览器 → 新建 → 操作），避免被抖音反爬标记
  */
 async function commentOnVideo(videoUrl, content) {
+  // 关闭旧会话，下次 getMainPage 会新建
+  await browserService.resetBrowser();
+  await browserService.sleep(500);
   const page = await browserService.getMainPage();
   let result = { success: false, message: '' };
 
   try {
-    // 安全导航到视频页面（含重定向处理）
+    // 安全导航到视频页面
     const finalUrl = await safeNavigate(page, videoUrl);
     console.log(`[interactor] 已到达视频页: ${finalUrl.substring(0, 80)}`);
 
-    // 等待网络空闲
     try { await page.waitForNetworkIdle({ idleTime: 800, timeout: 15000 }); } catch(e) {}
     await browserService.sleep(1500);
 
-    // 激活评论区（先点击占位区域让输入框出现）
+    // 激活评论区（滚动到底 + 找到输入框）
     await activateCommentInput(page);
     await browserService.sleep(1000);
 
-    // 查找评论区输入框（激活后 contenteditable 才会出现）
+    // 查找评论区输入框（原始 CSS 选择器方式）
     const inputSelectors = [
       'div[contenteditable="true"]', '[contenteditable="true"]',
+      'textarea[placeholder*="留下你的精彩"]',
       'textarea[placeholder*="评论"]', 'textarea[placeholder*="说"]',
       'textarea[placeholder*="回复"]', 'textarea',
       'div[class*="input"] textarea', 'div[class*="input"] [contenteditable]',
-      '[class*="comment"] textarea', '[class*="comment"] [contenteditable]',
+      '[class*="CommentInput"] textarea', '[class*="CommentInput"] [contenteditable]',
+      '[class*="comment-input"] textarea', '[class*="comment"] textarea',
+      '[class*="comment"] [contenteditable]',
     ];
 
     let inputEl = null;
@@ -171,23 +203,15 @@ async function commentOnVideo(videoUrl, content) {
     }
 
     if (!inputEl) {
-      // 尝试点击页面上的评论按钮
-      const btnSelectors = [
-        'svg[class*="comment"]', '[class*="comment-btn"]',
-        '[class*="icon-comment"]', 'span:has-text("评论")',
-        '[data-e2e*="comment"]', '[class*="comment-action"]',
-      ];
-      for (const sel of btnSelectors) {
-        try {
-          const btn = await page.$(sel);
-          if (btn) { await btn.click({ delay: 200 }); await browserService.sleep(1500); break; }
-        } catch (e) { /* ignore */ }
-      }
-      inputEl = await findInputElement(page, inputSelectors);
-    }
-
-    if (!inputEl) {
-      result.message = '未找到评论输入框';
+      let loginHint = '';
+      try {
+        const cookies = await page.cookies();
+        const hasSession = cookies.some(c =>
+          c.name.includes('sessionid') || c.name.includes('sid') || c.name === 'passport_csrf_token'
+        );
+        if (!hasSession) loginHint = '（未检测到登录态，请先在「账号管理」页面完成登录）';
+      } catch(e) { /* ignore */ }
+      result.message = '未找到评论输入框' + loginHint;
       await browserService.takeScreenshot('comment_no_input');
       db.prepare('INSERT INTO operation_logs (type, target, content, status, message) VALUES (?, ?, ?, ?, ?)')
         .run('comment', videoUrl, '评论失败', 'failed', result.message);
@@ -224,17 +248,32 @@ async function commentOnVideo(videoUrl, content) {
       await page.keyboard.press('Enter', { delay: 200 });
       submitted = true;
     }
-
     await browserService.sleep(1500);
 
+    // 验证评论是否发布
+    let verified = false;
+    try {
+      verified = await page.evaluate((expectedText) => {
+        const snippet = expectedText.substring(0, 15).trim();
+        if (!snippet) return true;
+        const elements = document.querySelectorAll('[class*="comment"] [class*="text"], [class*="comment-text"], [class*="content"]');
+        for (const el of elements) {
+          if (el.textContent && el.textContent.includes(snippet)) return true;
+        }
+        return false;
+      }, content);
+    } catch(e) { /* ignore */ }
+
     result.success = true;
-    result.message = '评论成功';
+    result.message = verified ? '评论成功（已验证）' : '评论已提交';
     db.prepare('INSERT INTO operation_logs (type, target, content, status, message) VALUES (?, ?, ?, ?, ?)')
-      .run('comment', videoUrl, `评论: ${content.substring(0, 50)}...`, 'success', JSON.stringify({ videoUrl, content }));
+      .run('comment', videoUrl, `评论: ${content.substring(0, 50)}...`, 'success',
+        JSON.stringify({ videoUrl, content: content.substring(0, 50), verified }));
 
   } catch (error) {
     result.message = `评论异常: ${error.message}`;
-    try { await browserService.takeScreenshot('comment_error'); } catch(e) {}
+    try { await browserService.takeScreenshot('comment_error_' + Date.now()); } catch(e) {}
+    console.error(`[interactor] ❌ 评论异常: ${error.message}`);
     db.prepare('INSERT INTO operation_logs (type, target, content, status, message) VALUES (?, ?, ?, ?, ?)')
       .run('comment', videoUrl, '评论异常', 'failed', error.message);
   }
@@ -255,7 +294,7 @@ async function replyToComment(videoUrl, content, commentId = null) {
     try { await page.waitForNetworkIdle({ idleTime: 800, timeout: 15000 }); } catch(e) {}
     await browserService.sleep(1500);
 
-    // 激活评论区
+    // 激活评论区（找到并点击输入框）
     await activateCommentInput(page);
     await browserService.sleep(1000);
 

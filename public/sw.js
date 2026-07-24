@@ -1,16 +1,14 @@
 /**
  * SeekCustomer V2 — Service Worker
  * 离线缓存策略：Cache First + Network Fallback
- * 版本: 1.0.0
+ * 版本: 1.1.0  (2026-07-24 修复 index.html 强缓存导致新版本不生效)
  */
 
-const CACHE_NAME = 'seekcustomer-v1';
-const API_CACHE = 'seekcustomer-api-v1';
+const CACHE_NAME = 'seekcustomer-v2';
+const API_CACHE = 'seekcustomer-api-v2';
 
-// 需要预缓存的资源（核心 UI 和依赖）
+// 需要预缓存的资源（第三方库）
 const PRECACHE_URLS = [
-  '/',
-  '/index.html',
   'https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css',
   'https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.2/font/bootstrap-icons.css',
   'https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js',
@@ -42,6 +40,13 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// 接收页面消息：跳过等待，立即激活
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
+
 // ============ 请求拦截：网络优先，缓存兜底 ============
 self.addEventListener('fetch', (event) => {
   const { request } = event;
@@ -66,7 +71,12 @@ self.addEventListener('fetch', (event) => {
 
   // 本地静态资源：缓存优先
   if (!url.pathname.startsWith('/api/')) {
-    event.respondWith(networkFirstWithCache(request, CACHE_NAME));
+    // 主入口（HTML）走 network-first，避免新版本不生效
+    if (url.pathname === '/' || url.pathname === '/index.html') {
+      event.respondWith(networkFirstWithCache(request, CACHE_NAME));
+    } else {
+      event.respondWith(cacheFirst(request, CACHE_NAME));
+    }
     return;
   }
 
@@ -81,14 +91,14 @@ self.addEventListener('fetch', (event) => {
 /**
  * 缓存优先策略：适用于稳定的 CDN 资源
  */
-async function cacheFirst(request) {
+async function cacheFirst(request, cacheName = CACHE_NAME) {
   const cached = await caches.match(request);
   if (cached) return cached;
 
   try {
     const response = await fetch(request);
     if (response.ok) {
-      const cache = await caches.open(CACHE_NAME);
+      const cache = await caches.open(cacheName);
       cache.put(request, response.clone());
     }
     return response;

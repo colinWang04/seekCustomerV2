@@ -31,16 +31,14 @@ app.get('*', (req, res) => {
 
 // 启动服务
 async function start() {
-  // 启动所有定时任务
-  scheduler.startAllScheduledTasks();
-
   app.listen(config.port, () => {
     console.log(`========================================`);
     console.log(`  SeekCustomer V2 服务已启动`);
     console.log(`  http://localhost:${config.port}`);
     console.log(`========================================`);
     console.log(`  数据库: ${config.dbPath}`);
-    console.log(`  截图目录: ${config.screenshotDir}`);
+    console.log(`========================================`);
+    console.log(`  自动任务需要手动点击「立即执行」才会运行`);
     console.log(`========================================`);
   });
 }
