@@ -15,15 +15,25 @@ module.exports = {
   puppeteer: {
     headless: false, // 设为 false 以便看到浏览器操作
     args: [
-      '--no-sandbox',
-      '--disable-setuid-sandbox',
       '--disable-dev-shm-usage',
       '--disable-gpu',
-      // 窗口尺寸必须 > viewport，Windows 窗口装饰会吃掉边距
       '--window-size=2200,1300',
+      '--disable-blink-features=AutomationControlled',
     ],
-    // 可设置 Chrome 路径，默认自动查找
-    executablePath: undefined,
+    // 使用本地 Chrome 150（你自己的浏览器，指纹完全一致）
+    executablePath: process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  },
+
+  // 随机 User-Agent 池（模拟真实 Win/Mac Chrome 用户）
+  userAgent: null,  // 默认不固定 UA，改为用 getRandomUA 随机
+  userAgents: [
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36 Edg/150.0.0.0',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36 Edg/149.0.0.0',
+  ],
+
+  // 随机获取 User-Agent
+  getRandomUA() {
+    return this.userAgents[Math.floor(Math.random() * this.userAgents.length)];
   },
 
   // 抖音网页版 URL

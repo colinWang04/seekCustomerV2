@@ -128,6 +128,10 @@ db.exec(`
 // 兼容性迁移
 try { db.exec('ALTER TABLE videos ADD COLUMN collect_count INTEGER DEFAULT 0'); } catch(e) {}
 try { db.exec('ALTER TABLE xhs_posts ADD COLUMN xsec_token TEXT DEFAULT ""'); } catch(e) {}
+try { db.exec('ALTER TABLE generated_posts ADD COLUMN image_url TEXT'); } catch(e) {}
+try { db.exec('ALTER TABLE xhs_accounts ADD COLUMN local_storage TEXT DEFAULT "{}"'); } catch(e) {}
+try { db.exec('ALTER TABLE xhs_accounts ADD COLUMN last_url TEXT DEFAULT ""'); } catch(e) {}
+try { db.exec('ALTER TABLE xhs_accounts ADD COLUMN fingerprint TEXT DEFAULT NULL'); } catch(e) {}
 
 // ========== 小红书相关表 ==========
 db.exec(`
@@ -175,6 +179,7 @@ db.exec(`
     content TEXT,
     hashtags TEXT,           -- JSON 数组
     cover_desc TEXT,
+    image_url TEXT,          -- 嵌入的封面/配图 URL（本地路径或远程 URL）
     platform TEXT DEFAULT 'xiaohongshu',  -- xiaohongshu / douyin
     status TEXT DEFAULT 'draft',          -- draft / published
     created_at DATETIME DEFAULT (datetime('now','localtime')),

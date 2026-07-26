@@ -650,10 +650,6 @@
     <a class="nav-item" data-page="keywords" onclick="switchPage('keywords')">
       <i class="bi bi-tags"></i> 关键词管理
     </a>
-    <a class="nav-item" data-page="videos" onclick="switchPage('videos')">
-      <i class="bi bi-play-btn"></i> 视频数据
-      <span class="badge badge-info" id="videoBadge" style="display:none"></span>
-    </a>
     <a class="nav-item" data-page="templates" onclick="switchPage('templates')">
       <i class="bi bi-chat-dots"></i> 评论模板
     </a>
@@ -661,6 +657,10 @@
       <i class="bi bi-clock-history"></i> 自动任务
     </a>
     <div class="sidebar-section">多平台</div>
+    <a class="nav-item" data-page="videos" onclick="switchPage('videos')">
+      <i class="bi bi-tiktok"></i> 抖音
+      <span class="badge badge-info" id="videoBadge" style="display:none"></span>
+    </a>
     <a class="nav-item" data-page="xiaohongshu" onclick="switchPage('xiaohongshu')">
       <i class="bi bi-bookmark-heart"></i> 小红书
     </a>
@@ -718,18 +718,27 @@
       </div></div>
     </div>
     <div class="row mt-3 g-3">
-      <div class="col-md-6">
+      <div class="col-md-4">
         <div class="glass-card">
-          <div class="card-title"><i class="bi bi-shield-check"></i> 抖音登录状态</div>
-          <div id="loginStatusDisplay" class="d-flex align-items-center gap-2 mb-3">
+          <div class="card-title"><i class="bi bi-tiktok"></i> 抖音登录状态</div>
+          <div id="dashboardDyStatus" class="d-flex align-items-center gap-2 mb-3" style="font-size:14px;">
             <span class="status-dot offline"></span>
-            <span id="loginStatusText">未登录</span>
+            <span>未登录</span>
           </div>
-          <button class="btn btn-accent" onclick="handleLogin()"><i class="bi bi-tiktok me-1"></i> 打开抖音登录</button>
-          <button class="btn btn-outline ms-2" onclick="checkLoginStatus()"><i class="bi bi-arrow-repeat me-1"></i> 检查状态</button>
+          <button class="btn btn-accent btn-sm" onclick="handleLogin()"><i class="bi bi-box-arrow-in-right me-1"></i> 登录抖音</button>
         </div>
       </div>
-      <div class="col-md-6">
+      <div class="col-md-4">
+        <div class="glass-card">
+          <div class="card-title"><i class="bi bi-bookmark-heart"></i> 小红书登录状态</div>
+          <div id="dashboardXhsStatus" class="d-flex align-items-center gap-2 mb-3" style="font-size:14px;">
+            <span class="status-dot offline"></span>
+            <span>未登录</span>
+          </div>
+          <button class="btn btn-accent2 btn-sm" onclick="xhsLogin()"><i class="bi bi-box-arrow-in-right me-1"></i> 登录小红书</button>
+        </div>
+      </div>
+      <div class="col-md-4">
         <div class="glass-card">
           <div class="card-title"><i class="bi bi-clock"></i> 最近操作</div>
           <div id="recentLogs"><div class="empty-state"><i class="bi bi-inbox"></i><p>暂无操作记录</p></div></div>
@@ -783,20 +792,22 @@
     <div class="row g-3">
       <div class="col-md-4">
         <div class="glass-card">
-          <div class="card-title"><i class="bi bi-tiktok"></i> 抖音账号</div>
-          <div id="accountDouyinInfo" style="color:var(--text-muted);font-size:13px;">未绑定</div>
-          <hr style="border-color:var(--border);margin:12px 0;">
-          <button class="btn btn-accent btn-sm w-100" onclick="handleLogin()"><i class="bi bi-box-arrow-in-right me-1"></i> 抖音登录</button>
-          <button class="btn btn-outline btn-sm w-100 mt-1" onclick="checkLoginStatus()"><i class="bi bi-arrow-repeat me-1"></i> 检查状态</button>
+          <div class="card-title"><i class="bi bi-tiktok"></i> 抖音登录状态</div>
+          <div id="accountDyStatus" class="d-flex align-items-center gap-2 mb-3" style="font-size:14px;">
+            <span class="status-dot offline"></span>
+            <span>未登录</span>
+          </div>
+          <button class="btn btn-accent btn-sm" onclick="handleLogin()"><i class="bi bi-box-arrow-in-right me-1"></i> 登录抖音</button>
         </div>
       </div>
       <div class="col-md-4">
         <div class="glass-card">
-          <div class="card-title"><i class="bi bi-bookmark-heart"></i> 小红书账号</div>
-          <div id="accountXhsInfo" style="color:var(--text-muted);font-size:13px;">未绑定</div>
-          <hr style="border-color:var(--border);margin:12px 0;">
-          <button class="btn btn-accent2 btn-sm w-100" onclick="xhsLogin()"><i class="bi bi-box-arrow-in-right me-1"></i> 小红书登录</button>
-          <button class="btn btn-outline btn-sm w-100 mt-1" onclick="xhsCheckStatus()"><i class="bi bi-arrow-repeat me-1"></i> 检查状态</button>
+          <div class="card-title"><i class="bi bi-bookmark-heart"></i> 小红书登录状态</div>
+          <div id="accountXhsStatus" class="d-flex align-items-center gap-2 mb-3" style="font-size:14px;">
+            <span class="status-dot offline"></span>
+            <span>未登录</span>
+          </div>
+          <button class="btn btn-accent2 btn-sm" onclick="xhsLogin()"><i class="bi bi-box-arrow-in-right me-1"></i> 登录小红书</button>
         </div>
       </div>
       <div class="col-md-4">
@@ -838,6 +849,20 @@
     <div class="page-header">
       <h2><i class="bi bi-play-btn"></i>视频数据</h2>
       <button class="btn btn-accent" onclick="manualScrape()"><i class="bi bi-search me-1"></i> 立即抓取</button>
+    </div>
+    <div class="row g-3 mb-3">
+      <div class="col-md-12">
+        <div class="glass-card">
+          <div class="card-title"><i class="bi bi-tiktok"></i> 抖音登录状态</div>
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            <div id="videoPageDyStatus" class="d-flex align-items-center gap-2" style="font-size:14px;">
+              <span class="status-dot offline"></span>
+              <span>未登录</span>
+            </div>
+            <button class="btn btn-accent btn-sm" onclick="handleLogin()"><i class="bi bi-box-arrow-in-right me-1"></i> 登录抖音</button>
+          </div>
+        </div>
+      </div>
     </div>
     <div class="glass-card">
       <div class="row mb-3"><div class="col-md-4"><select class="form-select" id="videoKeywordFilter" onchange="loadVideos()"><option value="">全部关键词</option></select></div></div>
@@ -899,20 +924,22 @@
     <div class="row g-3 mb-3">
       <div class="col-md-6">
         <div class="glass-card">
-          <div class="card-title"><i class="bi bi-person-circle"></i> 小红书账号</div>
-          <div id="xhsLoginStatus" class="mb-3">未登录</div>
-          <button class="btn btn-accent2" onclick="xhsLogin()"><i class="bi bi-bookmark-heart me-1"></i> 小红书登录</button>
-          <button class="btn btn-outline ms-2" onclick="xhsCheckStatus()"><i class="bi bi-arrow-repeat me-1"></i> 检查状态</button>
+          <div class="card-title"><i class="bi bi-bookmark-heart"></i> 小红书登录状态</div>
+          <div id="xhsLoginStatus" class="d-flex align-items-center gap-2 mb-3" style="font-size:14px;">
+            <span class="status-dot offline"></span>
+            <span>未登录</span>
+          </div>
+          <button class="btn btn-accent2 btn-sm" onclick="xhsLogin()"><i class="bi bi-box-arrow-in-right me-1"></i> 登录小红书</button>
         </div>
       </div>
       <div class="col-md-6">
         <div class="glass-card">
           <div class="card-title"><i class="bi bi-search"></i> 关键词搜索</div>
           <div class="input-group mb-2">
-            <input type="text" class="form-control" id="xhsKeywordInput" placeholder="输入搜索关键词">
+            <select class="form-select" id="xhsKeywordSelect" onchange="if(this.value) xhsSearchWithKw(this.value)"><option value="">请选择系统关键词</option></select>
             <button class="btn btn-accent" onclick="xhsSearch()">搜索</button>
           </div>
-          <small style="color:var(--text-muted)">搜索后将在浏览器中打开小红书并抓取帖子数据</small>
+          <small style="color:var(--text-muted)">使用系统已配置的关键词搜索小红书帖子</small>
         </div>
       </div>
     </div>
@@ -1327,6 +1354,53 @@
   <div class="modal-footer"><button class="btn btn-outline" data-bs-dismiss="modal">取消</button><button class="btn btn-accent2" onclick="xhsSubmitComment()">发送评论</button></div>
 </div></div></div>
 
+<!-- Post Detail Modal -->
+<div class="modal fade" id="postDetailModal" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable"><div class="modal-content">
+  <div class="modal-header">
+    <h5 class="modal-title"><i class="bi bi-journal-text"></i> 帖子详情</h5>
+    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+  </div>
+  <div class="modal-body">
+    <div class="mb-3">
+      <div style="font-size:18px;font-weight:600;line-height:1.5" id="postDetailTitle"></div>
+      <div style="font-size:12px;color:var(--text-muted);margin-top:6px">
+        <i class="bi bi-clock"></i> <span id="postDetailTime"></span>
+        <span class="ms-2"><i class="bi bi-tag"></i> <span id="postDetailKeywords"></span></span>
+        <span class="ms-2"><i class="bi bi-check2-circle"></i> <span id="postDetailStatus"></span></span>
+      </div>
+    </div>
+    <hr style="border-color:var(--border)">
+    <div class="mb-3">
+      <div style="font-size:13px;color:var(--text-muted);margin-bottom:6px">正文</div>
+      <div id="postDetailContent" style="white-space:pre-wrap;line-height:1.7;font-size:14px;background:rgba(255,255,255,0.02);padding:12px;border-radius:8px;border:1px solid var(--border)"></div>
+    </div>
+    <div class="mb-3" id="postDetailHashtagsRow" style="display:none">
+      <div style="font-size:13px;color:var(--text-muted);margin-bottom:6px">话题标签</div>
+      <div id="postDetailHashtags"></div>
+    </div>
+    <div class="mb-3" id="postDetailCoverRow" style="display:none">
+      <div style="font-size:13px;color:var(--text-muted);margin-bottom:6px">封面描述</div>
+      <div id="postDetailCover" style="font-size:13px;line-height:1.6"></div>
+    </div>
+    <div class="mb-2" id="postDetailPromptRow" style="display:none">
+      <div style="font-size:13px;color:var(--text-muted);margin-bottom:6px">生成提示词</div>
+      <div id="postDetailPrompt" style="font-size:12px;line-height:1.5;color:var(--text-muted);font-family:monospace"></div>
+    </div>
+    <div class="mb-3" id="postDetailImageRow" style="display:none">
+      <div style="font-size:13px;color:var(--text-muted);margin-bottom:6px">嵌入配图</div>
+      <a id="postDetailImageLink" href="#" target="_blank">
+        <img id="postDetailImage" style="max-width:100%;max-height:400px;border-radius:8px;border:1px solid var(--border);background:rgba(255,255,255,0.02)" onerror="this.parentElement.innerHTML='<div style=color:var(--text-muted)>图片加载失败</div>'">
+      </a>
+    </div>
+  </div>
+  <div class="modal-footer">
+    <button class="btn btn-outline" onclick="postDetailCopy()"><i class="bi bi-clipboard me-1"></i> 复制全文</button>
+    <button class="btn btn-outline-danger" onclick="postDetailDelete()"><i class="bi bi-trash me-1"></i> 删除</button>
+    <button class="btn btn-accent2 me-auto" onclick="postDetailPublish()"><i class="bi bi-bookmark-heart me-1"></i> 发布到小红书</button>
+    <button class="btn btn-accent" data-bs-dismiss="modal">关闭</button>
+  </div>
+</div></div></div>
+
 <!-- Gen Result Modal -->
 <div class="modal fade" id="genResultModal" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content">
   <div class="modal-header"><h5 class="modal-title"><i class="bi bi-eye"></i> 生成结果</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
@@ -1473,12 +1547,12 @@ function switchPage(page) {
 
   if (page === 'dashboard') loadStats();
   else if (page === 'keywords') loadKeywords();
-  else if (page === 'videos') loadVideos();
+  else if (page === 'videos') { loadVideos(); checkLoginStatus(); }
   else if (page === 'templates') loadTemplates();
   else if (page === 'tasks') { loadTasks(); loadTaskKeywords(); loadExecutions(); }
   else if (page === 'logs') loadLogs();
   else if (page === 'account') { checkLoginStatus(); xhsCheckStatus(); }
-  else if (page === 'xiaohongshu') { xhsCheckStatus(); xhsLoadPosts(); }
+  else if (page === 'xiaohongshu') { xhsCheckStatus(); loadXhsKeywords(); xhsLoadPosts(); }
   else if (page === 'map') { mapLoadMerchants(); }
   else if (page === 'onboard') { loadOnboardProgress(); }
 }
@@ -1501,16 +1575,6 @@ async function loadStats() {
       document.getElementById('statVideos').textContent = r.data.totalVideos;
       document.getElementById('statTasks').textContent = r.data.activeTasks;
 
-      const loginStatus = document.getElementById('loginStatusDisplay');
-      const text = document.getElementById('loginStatusText');
-      if (r.data.totalAccounts > 0) {
-        loginStatus.innerHTML = '<span class="status-dot online"></span>';
-        text.textContent = '已绑定账号 (' + r.data.totalAccounts + ' 个)';
-      } else {
-        loginStatus.innerHTML = '<span class="status-dot offline"></span>';
-        text.textContent = '未登录';
-      }
-
       const logsDiv = document.getElementById('recentLogs');
       if (r.data.recentLogs.length > 0) {
         logsDiv.innerHTML = r.data.recentLogs.map(log =>
@@ -1524,6 +1588,9 @@ async function loadStats() {
         logsDiv.innerHTML = '<div class="empty-state"><i class="bi bi-inbox"></i><p>暂无操作记录</p></div>';
       }
     }
+    // 刷新仪表盘上的登录状态卡片（抖音 + 小红书）
+    checkLoginStatus();
+    xhsCheckStatus();
   } catch (e) { /* ignore */ }
 }
 
@@ -1553,7 +1620,7 @@ async function handleLogin() {
             clearInterval(interval);
             showToast('抖音登录成功！', 'success');
             loadStats();
-            if (currentPage === 'account') checkLoginStatus();
+            checkLoginStatus();
           } else if (attempts > 120) { clearInterval(interval); showError('登录超时，请重试'); }
         } catch (e) { /* retry */ }
       }, 5000);
@@ -1561,24 +1628,43 @@ async function handleLogin() {
   } catch (e) { apiError(e); }
 }
 
+/** 更新所有抖音登录状态卡片（统一的 status-dot + 昵称/状态文字） */
 async function checkLoginStatus() {
-  // 兼容性保留：检查抖音登录状态（用于账号页内的「抖音账号」卡片）
-  // 旧逻辑：写入 #accountInfo 元素，但新账号页面已不包含此元素
   try {
     const r = await apiGet('/auth/status');
-    const info = document.getElementById('accountDouyinInfo');
-    if (info) {
-      if (r.loggedIn && r.account) {
-        info.innerHTML =
-          '<div class="d-flex align-items-center gap-2 mb-2"><span class="status-dot online"></span><strong>' + escHtml(r.account.nickname) + '</strong><span style="color:var(--text-muted);font-size:13px;">已登录</span></div>' +
-          '<div style="color:var(--text-muted);font-size:12px;">最后更新: ' + formatTime(r.account.updated_at) + '</div>';
-      } else {
-        info.innerHTML = '<span class="status-dot offline"></span> 未登录';
-      }
-    }
-    return r.loggedIn;
+    const loggedIn = r.loggedIn && r.account;
+    const dyStatusEls = ['dashboardDyStatus', 'videoPageDyStatus', 'accountDyStatus'];
+    const html = loggedIn
+      ? '<span class="status-dot online"></span><strong>' + escHtml(r.account.nickname) + '</strong>' +
+        '<span style="color:var(--success);font-size:13px;">已登录</span>' +
+        ' <button class="btn btn-sm btn-outline-danger ms-2" onclick="douyinLogout()" title="退出抖音登录"><i class="bi bi-box-arrow-left"></i></button>'
+      : '<span class="status-dot offline"></span><span>未登录</span>';
+    dyStatusEls.forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = html;
+    });
+    // 已登录时隐藏"登录抖音"按钮，退出后显示
+    document.querySelectorAll('button[onclick="handleLogin()"]').forEach(btn => {
+      btn.style.display = loggedIn ? 'none' : '';
+    });
+    return loggedIn;
   } catch (e) { /* ignore */ }
   return false;
+}
+
+/** 抖音退出登录 */
+async function douyinLogout() {
+  if (!confirm('确认退出抖音登录？')) return;
+  try {
+    const r = await apiPost('/auth/logout');
+    if (r.success) {
+      showToast('抖音已退出登录', 'success');
+      checkLoginStatus();
+      loadStats();
+    } else {
+      showError(r.message || '退出失败');
+    }
+  } catch(e) { apiError(e); }
 }
 
 async function getCurrentUrl() {
@@ -2644,43 +2730,148 @@ function onPageSizeChange(containerId, val) {
 }
 
 // ============ Xiaohongshu ============
+let _xhsLoginInProgress = false;
+
 async function xhsLogin() {
+  if (_xhsLoginInProgress) { showToast('登录已在执行中，请稍候...', 'warning'); return; }
+  _xhsLoginInProgress = true;
   try {
     showToast('正在打开小红书登录...', 'info');
     const r = await apiPost('/xhs/login');
     if (r.success) {
+      // 服务器可能返回已登录状态（防重复打开浏览器）
+      if (r.loggedIn) {
+        _xhsLoginInProgress = false;
+        showToast('小红书已登录', 'success');
+        xhsCheckStatus();
+        return;
+      }
       let attempts = 0;
       const iv = setInterval(async () => {
         attempts++;
-        try { const s = await apiPost('/xhs/capture-session'); if (s.loggedIn) { clearInterval(iv); showToast('小红书登录成功！', 'success'); xhsCheckStatus(); } else if (attempts > 60) { clearInterval(iv); showError('登录超时'); } } catch(e) {}
+        try { const s = await apiPost('/xhs/capture-session'); if (s.loggedIn) { clearInterval(iv); _xhsLoginInProgress = false; showToast('小红书登录成功！', 'success'); xhsCheckStatus(); } else if (attempts > 60) { clearInterval(iv); _xhsLoginInProgress = false; showError('登录超时，请稍后重试'); } } catch(e) {}
       }, 5000);
+    } else {
+      _xhsLoginInProgress = false;
+    }
+  } catch(e) { _xhsLoginInProgress = false; apiError(e); }
+}
+
+/** 更新所有小红书登录状态卡片（统一的 status-dot + 昵称/状态文字） */
+async function xhsCheckStatus() {
+  try {
+    const r = await apiGet('/xhs/status');
+    const loggedIn = r.loggedIn && r.account;
+    let html = '<span class="status-dot offline"></span><span>未登录</span>';
+    if (loggedIn) {
+      const acct = r.account;
+      let lsCount = 0;
+      try { const ls = JSON.parse(acct.local_storage || '{}'); lsCount = Object.keys(ls).length; } catch(e) {}
+      // 指纹摘要
+      let fpInfo = '';
+      if (acct.fingerprint) {
+        try {
+          const fp = JSON.parse(acct.fingerprint);
+          fpInfo = '<span style="color:var(--success);" title="指纹已采集">✓</span> ';
+          fpInfo += '指纹: ' + (fp.webgl?.renderer || '无').substring(0, 20);
+          if (fp.collectedAt) fpInfo += ' (' + new Date(fp.collectedAt).toLocaleDateString() + ')';
+        } catch(e) { fpInfo = '<span style="color:var(--warning);">⚠ 指纹数据异常</span>'; }
+      } else {
+        fpInfo = '<span style="color:var(--text-muted);">⚠ 未采集指纹</span>';
+      }
+      html = '<span class="status-dot online"></span><strong>' + escHtml(acct.nickname) + '</strong>' +
+        '<span style="color:var(--success);font-size:13px;">已登录</span>' +
+        ' <button class="btn btn-sm btn-outline-danger ms-2" onclick="xhsLogout()" title="退出小红书登录"><i class="bi bi-box-arrow-left"></i></button>' +
+        '<div style="font-size:11px;color:var(--text-muted);margin-top:2px;">' +
+        'localStorage: ' + lsCount + ' 项 | ' + fpInfo +
+        (acct.last_url ? ' | ' + escHtml(acct.last_url).replace(/https?:\/\//, '').substring(0, 30) : '') +
+        '</div>';
+    }
+    const xhsStatusEls = ['dashboardXhsStatus', 'xhsLoginStatus', 'accountXhsStatus'];
+    xhsStatusEls.forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = html;
+    });
+    // 已登录时隐藏"登录小红书"按钮，退出后显示
+    document.querySelectorAll('button[onclick="xhsLogin()"]').forEach(btn => {
+      btn.style.display = loggedIn ? 'none' : '';
+    });
+  } catch(e) { apiError(e); }
+}
+
+/** 小红书退出登录 */
+async function xhsLogout() {
+  if (!confirm('确认退出小红书登录？')) return;
+  try {
+    const r = await apiPost('/xhs/logout');
+    if (r.success) {
+      showToast('小红书已退出登录', 'success');
+      xhsCheckStatus();
+      // 清除登录中的轮询标志
+      _xhsLoginInProgress = false;
+    } else {
+      showError(r.message || '退出失败');
     }
   } catch(e) { apiError(e); }
 }
 
-async function xhsCheckStatus() {
+/** 加载系统关键词到小红书搜索下拉框 */
+async function loadXhsKeywords() {
   try {
-    const r = await apiGet('/xhs/status');
-    const statusText = r.loggedIn
-      ? '<div class="d-flex align-items-center gap-2 mb-2"><span class="status-dot online"></span><strong>' + escHtml(r.account.nickname) + '</strong><span style="color:var(--success);font-size:13px;">已登录</span></div>'
-      : '<span class="status-dot offline"></span> 未登录';
-    // 兼容旧 xiaohongshu 页面
-    const oldEl = document.getElementById('xhsLoginStatus');
-    if (oldEl) oldEl.innerHTML = statusText;
-    // 兼容账号页面
-    const newEl = document.getElementById('accountXhsInfo');
-    if (newEl) newEl.innerHTML = statusText;
-  } catch(e) { apiError(e); }
+    const sel = document.getElementById('xhsKeywordSelect');
+    if (!sel) return;
+    const r = await apiGet('/keywords?limit=0');
+    if (r.success && Array.isArray(r.data)) {
+      sel.innerHTML = '<option value="">选择系统关键词</option>' +
+        r.data.map(k => '<option value="' + escHtml(k.keyword) + '">' + escHtml(k.keyword) + '</option>').join('');
+      // 同时更新关键词过滤下拉
+      const filter = document.getElementById('xhsKeywordFilter');
+      if (filter) {
+        filter.innerHTML = '<option value="">全部关键词</option>' + r.data.map(k => '<option value="' + escHtml(k.keyword) + '">' + escHtml(k.keyword) + '</option>').join('');
+      }
+    }
+  } catch(e) { /* ignore */ }
 }
 
+/** 从下拉框选择关键词搜索 */
+function xhsSearchWithKw(kw) {
+  if (!kw) { showError('请先选择关键词'); return; }
+  doXhsSearch(kw);
+}
+
+/** 搜索关键词（从下拉框或选中关键词） */
 async function xhsSearch() {
-  const kw = document.getElementById('xhsKeywordInput').value.trim();
-  if (!kw) { showError('请输入关键词'); return; }
-  try { showToast('正在搜索小红书...', 'info'); const r = await apiPost('/xhs/search', { keyword: kw }); if (r.success) showToast('搜索任务已启动，请在操作日志中查看进度'); } catch(e) { apiError(e); }
+  const sel = document.getElementById('xhsKeywordSelect');
+  const kw = sel ? sel.value : '';
+  if (!kw) { showError('请先选择系统关键词'); return; }
+  doXhsSearch(kw);
+}
+
+/** 执行小红书搜索 */
+async function doXhsSearch(keyword) {
+  try {
+    showToast('正在搜索小红书: ' + keyword, 'info');
+    const r = await apiPost('/xhs/search', { keyword });
+    if (r.success) {
+      showToast('搜索任务已启动，请在操作日志中查看进度');
+    }
+  } catch(e) { apiError(e); }
 }
 
 let xhsPostPage = 1, xhsImageUrls = [], xhsImageIndex = 0, xhsCmtPage = 1, xhsCmtPostId = '';
 const XHS_PAGE_SIZE = 15, XHS_CMT_PAGE_SIZE = 20;
+
+/** 通过 puppeteer 浏览器打开小红书帖子 */
+async function xhsOpenPost(postId) {
+  try {
+    const r = await apiGet('/xhs/open-post/' + encodeURIComponent(postId));
+    if (r.success) {
+      showToast('正在浏览器中打开帖子');
+    } else {
+      showError(r.message || '打开失败');
+    }
+  } catch(e) { showError(e.message); }
+}
 
 async function xhsLoadPosts() {
   try {
@@ -2691,7 +2882,11 @@ async function xhsLoadPosts() {
       tbody.innerHTML = r.data.map(p =>
         '<tr>' +
           '<td>' + (p.images ? '<img src="' + (JSON.parse(p.images)[0] || '') + '" class="video-cover" onerror="this.style.display=\'none\'">' : '') + '</td>' +
-          '<td style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escHtml((p.title || p.desc || '').substring(0, 60)) + '</td>' +
+          '<td style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' +
+            '<a href="javascript:void(0)" onclick="xhsOpenPost(\'' + p.post_id + '\')" title="在浏览器中打开帖子" style="color:var(--accent);text-decoration:none;cursor:pointer;">' +
+            escHtml((p.title || p.desc || '').substring(0, 60)) +
+            '</a>' +
+          '</td>' +
           '<td>' + escHtml(p.author || '') + '</td>' +
           '<td>' + (p.like_count || 0) + '</td>' +
           '<td>' + (p.collect_count || 0) + '</td>' +
@@ -2938,6 +3133,8 @@ async function genXiaohongshuPost() {
   } catch(e) { apiError(e); }
 }
 
+let _postDetailCache = null;
+
 async function loadGeneratedPosts() {
   try {
     const r = await apiGet('/gen/posts?limit=5');
@@ -2946,13 +3143,151 @@ async function loadGeneratedPosts() {
       container.style.display = 'block';
       const body = document.getElementById('genPostListBody');
       body.innerHTML = r.data.map(p =>
-        '<div style="border-bottom:1px solid var(--border);padding:10px 0;">' +
-          '<div style="font-size:14px;font-weight:500;">📝 ' + escHtml(p.title) + '</div>' +
-          '<div style="font-size:12px;color:var(--text-muted);margin-top:2px;">' + formatTime(p.created_at) + ' | 关键词: ' + escHtml(p.keywords) + '</div>' +
+        '<div style="border-bottom:1px solid var(--border);padding:10px 0;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px" onclick="showPostDetail(' + p.id + ')">' +
+          (p.image_url
+            ? '<img src="' + escHtml(p.image_url) + '" style="width:56px;height:56px;object-fit:cover;border-radius:6px;flex-shrink:0;background:rgba(255,255,255,0.05)" onerror="this.style.display=\'none\'">'
+            : '<div style="width:56px;height:56px;border-radius:6px;background:rgba(255,255,255,0.05);display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="bi bi-journal-text" style="color:var(--text-muted);font-size:22px"></i></div>') +
+          '<div style="flex:1;min-width:0">' +
+            '<div style="font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="' + escHtml(p.title) + '">📝 ' + escHtml(p.title) + '</div>' +
+            '<div style="font-size:12px;color:var(--text-muted);margin-top:2px">' + formatTime(p.created_at) + ' | 关键词: ' + escHtml(p.keywords || '-') + (p.image_url ? ' | 🖼 含配图' : '') + '</div>' +
+          '</div>' +
+          '<button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();showPostDetail(' + p.id + ')" title="查看详情"><i class="bi bi-eye"></i></button>' +
         '</div>'
       ).join('');
     }
   } catch(e) { /* ignore */ }
+}
+
+async function showPostDetail(id) {
+  try {
+    const r = await apiGet('/gen/posts?limit=200');
+    if (!r.success || !r.data) return;
+    const post = r.data.find(p => p.id === id) || r.data[0];
+    _postDetailCache = post;
+    document.getElementById('postDetailTitle').textContent = post.title || '(无标题)';
+    document.getElementById('postDetailTime').textContent = post.created_at || '-';
+    document.getElementById('postDetailKeywords').textContent = post.keywords || '-';
+    const statusMap = { draft: '<span class="badge badge-warning">草稿</span>', published: '<span class="badge badge-success">已发布</span>' };
+    document.getElementById('postDetailStatus').innerHTML = statusMap[post.status] || escHtml(post.status || '-');
+    document.getElementById('postDetailContent').textContent = post.content || '(无内容)';
+
+    // 解析 hashtags (JSON 数组)
+    let tags = [];
+    try { tags = JSON.parse(post.hashtags || '[]'); } catch(e) { tags = []; }
+    const tagsRow = document.getElementById('postDetailHashtagsRow');
+    if (tags.length > 0) {
+      tagsRow.style.display = 'block';
+      document.getElementById('postDetailHashtags').innerHTML = tags.map(t =>
+        '<span class="badge me-1 mb-1" style="background:rgba(99,179,237,0.15);color:#90cdf4;font-weight:500">#' + escHtml(String(t).replace(/^#/, '')) + '</span>'
+      ).join('');
+    } else {
+      tagsRow.style.display = 'none';
+    }
+
+    const coverRow = document.getElementById('postDetailCoverRow');
+    if (post.cover_desc) {
+      coverRow.style.display = 'block';
+      document.getElementById('postDetailCover').textContent = post.cover_desc;
+    } else {
+      coverRow.style.display = 'none';
+    }
+
+    const promptRow = document.getElementById('postDetailPromptRow');
+    if (post.prompt) {
+      promptRow.style.display = 'block';
+      document.getElementById('postDetailPrompt').textContent = post.prompt;
+    } else {
+      promptRow.style.display = 'none';
+    }
+
+    const imageRow = document.getElementById('postDetailImageRow');
+    if (post.image_url) {
+      imageRow.style.display = 'block';
+      document.getElementById('postDetailImage').src = post.image_url;
+      document.getElementById('postDetailImageLink').href = post.image_url;
+    } else {
+      imageRow.style.display = 'none';
+    }
+
+    new bootstrap.Modal(document.getElementById('postDetailModal')).show();
+  } catch(e) { apiError(e); }
+}
+
+function postDetailCopy() {
+  if (!_postDetailCache) return;
+  const p = _postDetailCache;
+  let tags = [];
+  try { tags = JSON.parse(p.hashtags || '[]'); } catch(e) {}
+  const text = [
+    p.title || '',
+    '',
+    p.content || '',
+    '',
+    tags.map(t => '#' + String(t).replace(/^#/, '')).join(' ')
+  ].filter(Boolean).join('\n');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(
+      () => showToast('已复制全文', 'success'),
+      () => fallbackCopy(text)
+    );
+  } else {
+    fallbackCopy(text);
+  }
+}
+
+function fallbackCopy(text) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    showToast(ok ? '已复制全文' : '复制失败', ok ? 'success' : 'danger');
+  } catch(e) {
+    showToast('复制失败：' + e.message, 'danger');
+  }
+}
+
+async function postDetailDelete() {
+  if (!_postDetailCache) return;
+  if (!confirm('确定删除这篇帖子？')) return;
+  try {
+    const r = await fetch(API_BASE + '/gen/posts/' + _postDetailCache.id, { method: 'DELETE' });
+    const data = await r.json();
+    if (data.success) {
+      bootstrap.Modal.getInstance(document.getElementById('postDetailModal')).hide();
+      showToast('已删除', 'success');
+      loadGeneratedPosts();
+    } else {
+      showToast('删除失败：' + (data.message || '未知错误'), 'danger');
+    }
+  } catch(e) { apiError(e); }
+}
+
+async function postDetailPublish() {
+  if (!_postDetailCache) return;
+  if (!confirm('即将把这篇帖子发布到小红书，继续吗？')) return;
+  const btn = document.querySelector('.btn-accent2[onclick*="postDetailPublish"]');
+  const origText = btn ? btn.innerHTML : '';
+  if (btn) btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> 发布中...';
+  try {
+    const r = await fetch(API + '/gen/publish/' + _postDetailCache.id, { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+    const data = await r.json();
+    if (data.success) {
+      showToast('✅ 发布成功！已提交小红书审核', 'success');
+      _postDetailCache.status = 'published';
+      document.getElementById('postDetailStatus').innerHTML = '<span class="badge badge-success">已发布</span>';
+      loadGeneratedPosts();
+    } else {
+      // 返回消息可能包含浏览器已打开的提示
+      const msg = data.message || '未知错误';
+      showToast(msg.length > 40 ? '⚠️ ' + msg.substring(0, 40) + '...' : '⚠️ ' + msg, 'warning');
+    }
+  } catch(e) { apiError(e); }
+  finally { if (btn) btn.innerHTML = origText; }
 }
 
 // ============ WeChat ============

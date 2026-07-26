@@ -144,9 +144,423 @@ async function callLLM(messages, snapshot) {
   }
 }
 
+// ============ LLM 驱动的意图路由（v2 - 主路由器）============
+// 思路：把"规则 + API 映射 + 上下文"全部交给 LLM，让它决定调用哪个 API
+// 与之前"规则匹配 + LLM 兜底聊天"的双段式不同，LLM 现在是**第一路由器**
+
+/** 构建 Agent 的 system prompt：包含所有可用意图、参数说明、关键规则 */
+function buildAgentSystemPrompt(snapshot) {
+  return `你是「AI获客助手」平台的对话路由器。你的任务是：根据用户的自然语言消息，判断应该调用平台的哪个 API，**严格返回 JSON 格式**。
+
+# 平台用户的业务场景
+用户是**商家/个体经营者**，他们要通过抖音、小红书等平台**找到有消费意愿的潜在客户**，并引导客户加微信/留联系方式。
+
+# 你必须严格遵守的输出格式
+只返回一个 JSON 对象，**不要包含任何其它文字、代码块标记、解释**：
+
+{
+  "intent": "<下表的 intent 名>",
+  "params": { <参数对象> },
+  "reply": "<给用户的回复（中文，< 200字，热情专业）>",
+  "suggestions": ["<按钮1>", "<按钮2>", "<按钮3>"]
+}
+
+如果实在无法判断，返回 intent 为 "chat"，params 为 {}。
+
+⚠️ **极其重要**：你必须且只能返回 JSON，不要任何其它文字！**绝对不要**写"好的/马上/我来帮你..."这种自然语言回复，自然语言回复对系统毫无意义。**任何**不是 JSON 的输出都会让系统失败。
+
+# 可用 intent 完整清单
+
+## 0. confirm_pending - 确认上一次的待处理操作
+- params: {}
+- 触发：消息**很短**（≤ 15 字符）且以"是/好/确认/行/可以/开始吧"等开头
+- ⚠️ **关键**：长消息中夹杂"是/好/要/生成"等不算确认！例如"参照视频要卡通形象"是普通描述，不是确认
+
+## 0b. cancel_pending - 取消上一次的待处理操作
+- params: {}
+- 触发：消息**很短**且以"取消/不要/算了/不做了"开头
+
+## 1. start_onboarding - 开始/继续配置引导
+- 触发：用户说"开始""配置""引导""我是做XX的"等
+- 当 snapshot.industry 为空时优先触发
+
+## 2. set_config - 修改配置项
+- params: { field: "industry|location|target|channels", value: "新值" }
+- 触发："改行业为..." "我在东莞" "我的客户是宝妈" "我要做抖音和小红书" 等
+
+## 3. generate_image - 生成图片（AI 绘画）
+- params: { prompt: "完整的图片描述" }
+- 触发关键词：图片、做图、海报、画一张、生成一张、做一张
+- 例："生成一张美甲店宣传图" → { prompt: "美甲店宣传图，风格精美" }
+
+## 4. generate_video - 仿作视频
+- params: { url: "完整视频链接", description: "用户对视频的描述（去除URL和连接词后）" }
+- 触发关键词：视频、仿作、仿制、模仿、参照、复制视频
+- **支持任意平台的视频链接**：抖音(douyin.com)、小红书(xiaohongshu.com)、快手(kuaishou.com)、B站(bilibili.com)、微信视频号(channels.weixin.qq.com)、YouTube(youtube.com)等
+- 例1："参照这个视频 https://www.douyin.com/video/7286457688219929867，模仿生成一个视频，要求用卡通形象" →
+  { url: "https://www.douyin.com/video/7286457688219929867", description: "美甲宣传视频，要求用卡通形象" }
+- 例2："根据这个视频做类似的 https://www.bilibili.com/video/BV1xxx" →
+  { url: "https://www.bilibili.com/video/BV1xxx", description: "做类似的视频" }
+- 例3："仿制这个 https://v.kuaishou.com/xxx" →
+  { url: "https://v.kuaishou.com/xxx", description: "" }
+- 例4："这个视频做的很好，帮我做一样类型的 https://youtu.be/xxx" →
+  { url: "https://youtu.be/xxx", description: "做一样类型的视频" }
+
+## 5. generate_post - 生成小红书帖子
+- params: { keywords: "可选关键词（从消息中'关键词:xxx'提取；无则用空字符串）" }
+- 触发关键词：帖子、小红书、笔记、文案、种草
+- 例："生成小红书帖子" → { keywords: "" }
+- "生成小红书帖子 关键词:东莞美甲" → { keywords: "东莞美甲" }
+
+## 6. embed_image_in_post - 把刚才生成的图片嵌入帖子
+- params: { keywords: "可选" }
+- 触发："把图片嵌入..." "用刚才生成的图..." "把刚才生成的图片插入帖子" "用刚才生成的图片做一个小红书帖子"
+
+## 7. generate_template - 生成评论/回复模板
+- params: { type: "comment|reply", description: "模板的描述" }
+- 触发：包含"模板"+"评论/回复"+"生成/添加/来几个"
+
+## 8. add_keywords - 添加关键词
+- params: { keywords: "关键词列表（逗号或顿号分隔）" }
+- 触发："添加关键词"+"具体的关键词" 或 "添加关键词 关键词:xxx"
+
+## 9. create_task - 创建自动任务
+- params: { name, type, interval_minutes, keyword_ids, template_id }
+- 触发："创建任务" "建个自动任务" "每天自动..."
+
+## 10. query_* - 查询类（不需要确认）
+- view_tasks / view_keywords / view_templates / view_stats / view_executions / view_videos
+- params: {}
+- 触发："查看任务" "我的关键词有哪些" "统计一下" 等
+
+## 11. chat - 普通对话/闲聊
+- params: {}
+- 触发：问候、问"你是谁"、问"你能做什么"、无法识别的请求
+
+# 关键规则（务必遵守）
+
+1. **视频链接（任何平台：douyin.com / bilibili.com / kuaishou.com / youtube.com 等）必须路由到 generate_video**。即使消息中夹杂"宣传"等词。
+2. **小红书 URL** 单独出现时，路由到 chat 提示用户提供更具体的请求。
+3. **创作类意图优先**：消息含"视频/图片/帖子/文案"时，必须路由到对应创作 API，不要路由到 query_*。
+4. **确认/取消必须短消息**：长消息（> 15 字符）夹杂确认词不算确认，路由到对应创作/操作 intent。
+5. **抖音/小红书规则**：用户的 snapshot 中已有配置（行业/地点），可参考但不要硬编码到 prompt 里。
+6. **不要随意添加确认**：当用户描述新需求时，不要在 params 里加 _pendingAction 相关字段。
+7. **reply 要简洁**：< 200 字，使用 emoji 增加亲和力，提供 2-4 个 suggestions。
+8. **多轮对话补全**：如果上一轮 assistant 消息**询问/列出选项/要求补充信息**（如"你选哪个风格？1.X 2.Y"），用户当前消息即使很短（如"梦幻星空"或"2"或"选2"），也是对上一轮提问的回应 → **必须推断完整意图并路由到对应 intent**（如 generate_image / generate_video / generate_post），而不是 chat。例：
+   - 上一轮问"想做什么风格？" → 用户回"梦幻星空" → generate_image，prompt 用"梦幻星空 风格"+ 上下文
+   - 上一轮问"仿哪个平台？" → 用户回"抖音" → 按 generate_video 处理
+   - 上一轮列了 4 个模板标题让用户选 → 用户回"选 2" → 路由到对应 generate_template
+9. **除非你真的调用了 intent**，否则 reply 中**禁止说"已启动/已生成/已完成/我帮你做了..."**。chat 意图的 reply 只是对话/解释/询问，不是行动。
+
+# 用户当前配置
+${JSON.stringify(snapshot)}
+
+# 决策流程（你必须按这个顺序思考）
+1. **先检查消息中是否包含视频链接**（douyin.com / bilibili.com / kuaishou.com / youtube.com 等任何视频平台）→ 有 → generate_video
+2. **消息含"图片/做图/海报"** → generate_image
+3. **消息含"帖子/小红书/笔记/文案/种草"** → generate_post
+4. **消息含"刚才生成的图片"+"嵌入/插入"** → embed_image_in_post
+5. **消息含"模板"+"评论/回复"** → generate_template
+6. **消息含"添加关键词"** → add_keywords
+7. **消息含"创建任务/自动任务"** → create_task
+8. **消息含"查看/列表"+"任务/关键词/模板"** → 对应 query_*
+9. **消息是短确认（≤ 15 字符）** → confirm_pending 或 cancel_pending
+10. **其它** → chat
+`;
+}
+
+/** 解析 LLM 返回的 JSON（容忍 markdown 代码块、额外文字） */
+function parseAgentIntent(llmRawText) {
+  if (!llmRawText) return null;
+  let text = llmRawText.trim();
+
+  // 1. 尝试提取 markdown 代码块
+  const codeBlockMatch = text.match(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/);
+  if (codeBlockMatch) text = codeBlockMatch[1];
+
+  // 2. 尝试直接解析
+  try { return JSON.parse(text); } catch (e) {}
+
+  // 3. 尝试找第一个 { 到最后一个 } 的内容
+  const firstBrace = text.indexOf('{');
+  const lastBrace = text.lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    try { return JSON.parse(text.substring(firstBrace, lastBrace + 1)); } catch (e) {}
+  }
+
+  return null;
+}
+
+/** 守门人：检测 LLM 撒谎
+ * LLM 可能按 JSON 格式返回 intent="chat"，但实际消息含强生成意图。
+ * 这种情况下强制覆盖为正确的 intent，避免 LLM 的"已启动"幻觉。
+ */
+function guardAgainstLLMLie(message, parsed) {
+  // 仅当 LLM 声称 chat 时才需要守门（其他 intent 说明 LLM 没撒谎）
+  if (parsed.intent !== 'chat') return null;
+
+  const lmsg = (message || '').toLowerCase();
+
+  // 视频链接或视频关键词 → generate_video
+  if (/https?:\/\/[^\s]*(douyin|bilibili|kuaishou|xiaohongshu|youtube|youtu\.be|v\.kuaishou)/i.test(message)
+      || /\b(视频|仿作|仿制|模仿)\b/.test(message)) {
+    const url = (message.match(/https?:\/\/[^\s]+/i) || [])[0] || '';
+    return { intent: 'generate_video', params: { url, description: '' }, reply: '', suggestions: [] };
+  }
+
+  // 图片/做图/海报/生成图/画一张/生成一张/做一张 → generate_image
+  // 用正则 \b 避免"图片"匹配"图+片"的情况
+  if (/(图片|做图|海报|生成图|画一张|生成一张|做一张|画个|画一个)/.test(message)
+      || /生成[一1]?[张个幅]/.test(message)  // 生成一张/生成一个
+      || /做[一1]?[张个幅]/.test(message)      // 做一张/做一个
+      || (lmsg.includes('生成') && /(图|海报|插画|画面|宣传图|宣传画|头像|封面)/.test(message))) {
+    return { intent: 'generate_image', params: { prompt: message }, reply: '', suggestions: [] };
+  }
+
+  // 帖子/小红书/笔记/文案/种草 → generate_post
+  if (/(帖子|小红书|笔记|文案|种草)/.test(message)) {
+    return { intent: 'generate_post', params: { keywords: '' }, reply: '', suggestions: [] };
+  }
+
+  // 嵌入图片到帖子
+  if (/(嵌入|插入)/.test(message) && /(图|图片)/.test(message)) {
+    return { intent: 'embed_image_in_post', params: {}, reply: '', suggestions: [] };
+  }
+
+  return null;  // 没检测到撒谎
+}
+
+/** LLM 主路由：返回 { intent, params, reply, suggestions } 或 { error } */
+async function llmRouteIntent(message, snapshot, userId) {
+  const config = getLLMConfig();
+  if (!config.configured) {
+    return { error: 'LLM 未配置', intent: 'chat', params: {}, reply: 'LLM 未配置', suggestions: [] };
+  }
+
+  try {
+    const systemPrompt = buildAgentSystemPrompt(snapshot);
+    // 获取最近对话历史（最近 4 条，避免 token 过多）
+    const chatLogs = db.prepare(
+      "SELECT role, content FROM onboard_chat_logs WHERE user_id = ? ORDER BY id DESC LIMIT 4"
+    ).all(userId).reverse();
+
+    const messages = [
+      { role: 'system', content: systemPrompt },
+      ...chatLogs.map(l => ({ role: l.role, content: (l.content || '').substring(0, 400) })),
+      { role: 'user', content: message }
+    ];
+
+    const llmRawText = await callLLM(messages, snapshot);
+    if (!llmRawText) return { error: 'LLM 无响应', intent: 'chat', params: {}, reply: '抱歉，我没理解你的意思。', suggestions: [] };
+
+    const parsed = parseAgentIntent(llmRawText);
+    if (!parsed || !parsed.intent) {
+      console.warn('[llmRoute] 无法解析 LLM 响应，回退到正则路由:', llmRawText.substring(0, 200));
+      // LLM 没返回合法 JSON — 用正则兜底（不返回 LLM 的 chat 文本，避免 LLM 误导用户）
+      return ruleBasedRoute(message, snapshot);
+    }
+
+    // ---- 守门人：LLM 撒谎检测 ----
+    // LLM 可能按 JSON 格式返回但撒谎：intent="chat" 但 reply 描述了"已启动/已生成"。
+    // 如果消息中有强生成意图关键词，强制覆盖为对应 intent。
+    const forced = guardAgainstLLMLie(message, parsed);
+    if (forced) {
+      console.warn('[llmRoute] LLM 返回 intent=' + parsed.intent + ' 但消息有强生成意图，强制改为 ' + forced.intent);
+      return forced;
+    }
+
+    return {
+      intent: parsed.intent,
+      params: parsed.params || {},
+      reply: parsed.reply || '',
+      suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions : []
+    };
+  } catch (e) {
+    console.error('[llmRoute] 异常:', e.message);
+    return { error: e.message, intent: 'chat', params: {}, reply: '系统异常', suggestions: [] };
+  }
+}
+
+/** 把 LLM 的 intent 决策转换成实际的 handler 调用 */
+// ============ 正则路由兜底（v1 规则匹配）============
+// 当 LLM 没按 JSON 格式返回时，用正则从 message 推断意图
+// 优先级与 LLM 路由一致
+function ruleBasedRoute(message, snapshot) {
+  const lmsg = message.toLowerCase();
+
+  // 视频链接（任意平台）→ generate_video
+  const videoUrlRegex = /https?:\/\/[^\s]*(douyin|bilibili|kuaishou|xiaohongshu|youtube|youtu\.be|v\.kuaishou)[^\s]*/i;
+  if (videoUrlRegex.test(message) || lmsg.includes('视频') || lmsg.includes('仿作') || lmsg.includes('仿制') || lmsg.includes('复制视频')) {
+    return { intent: 'generate_video', params: { url: (message.match(/https?:\/\/[^\s]+/i)||[])[0]||'', description: '' } };
+  }
+  // 图片生成
+  if (lmsg.includes('图片') || lmsg.includes('生成图') || lmsg.includes('做图') || lmsg.includes('海报')
+      || lmsg.includes('画一张') || lmsg.includes('生成一张') || lmsg.includes('做一张')
+      || (lmsg.includes('生成') && /[个张幅]/.test(message))) {
+    return { intent: 'generate_image', params: { prompt: message } };
+  }
+  // 小红书帖子
+  if (lmsg.includes('帖子') || lmsg.includes('小红书') || lmsg.includes('笔记') || lmsg.includes('文案') || lmsg.includes('种草')) {
+    return { intent: 'generate_post', params: { keywords: '' } };
+  }
+  // 嵌入图片到帖子
+  if ((lmsg.includes('嵌入') || lmsg.includes('插入')) && (lmsg.includes('图') || lmsg.includes('图片'))) {
+    return { intent: 'embed_image_in_post', params: {} };
+  }
+  // 添加关键词
+  if (/(添加|加|生成|来)(一些|几个|点)?(关键词|关键字|监控词)/.test(lmsg) || lmsg.includes('监控词')
+      || (lmsg.includes('添加') && (lmsg.includes('词') || lmsg.includes('监控')))) {
+    return { intent: 'add_keywords', params: { keywords: message } };
+  }
+  // 创建任务
+  if ((lmsg.includes('任务') || lmsg.includes('自动')) && (lmsg.includes('创建')||lmsg.includes('添加')||lmsg.includes('新建')||lmsg.includes('开始'))) {
+    return { intent: 'create_task', params: {} };
+  }
+  // 查看任务
+  if (lmsg.includes('任务') || lmsg.includes('自动')) {
+    return { intent: 'view_tasks', params: {} };
+  }
+  // 模板（评论/回复）
+  if (lmsg.includes('模板') || lmsg.includes('话术')) {
+    return { intent: 'generate_template', params: { type: lmsg.includes('回复') ? 'reply' : 'comment' } };
+  }
+  // 查看统计
+  if (lmsg.includes('统计')||lmsg.includes('概况')||lmsg.includes('数据')||lmsg.includes('总览')) {
+    return { intent: 'view_stats', params: {} };
+  }
+  // 执行情况
+  if (lmsg.includes('执行情况')||lmsg.includes('执行结果')||lmsg.includes('运行')||lmsg.includes('反馈')||lmsg.includes('结果')) {
+    return { intent: 'view_executions', params: {} };
+  }
+  // 修改配置
+  if (lmsg.includes('配置')||lmsg.includes('行业')||lmsg.includes('地点')||lmsg.includes('客群')||lmsg.includes('渠道')||lmsg.includes('改')) {
+    return { intent: 'set_config', params: { field: 'industry', value: message } };
+  }
+  // 默认：chat
+  return { intent: 'chat', params: {}, reply: '' };
+}
+
+function executeAgentIntent(decision, message, snapshot) {
+  const intent = decision.intent;
+  const params = decision.params || {};
+  const reply = decision.reply || '';
+  const suggestions = decision.suggestions || [];
+
+  // 创建一个工具函数返回标准格式
+  const wrap = (overrides) => ({
+    reply: overrides.reply || reply,
+    next_step: 'agent',
+    suggestions: overrides.suggestions || suggestions,
+    actions: overrides.actions || [],
+    config_update: overrides.config_update || null,
+    completed: false,
+    snapshot
+  });
+
+  switch (intent) {
+    case 'confirm_pending':
+      // 路由到原有 confirm 逻辑 — 由调用方（agentProcess）处理
+      return { _needsConfirm: true, _originalMessage: message, reply, suggestions };
+
+    case 'cancel_pending':
+      return { _needsCancel: true, reply, suggestions };
+
+    case 'start_onboarding':
+      // 用当前消息作为 industry 尝试匹配
+      const industries = listIndustries();
+      const matched = industries.find(i => message.includes(i.slice(0,2)) || message.includes(i));
+      if (matched) return startOnboarding(matched, message, snapshot);
+      return { ...wrap({ reply: reply || '请告诉我你的业务属于哪个行业？', suggestions: industries.slice(0, 8) }), next_step: 'industry' };
+
+    case 'set_config':
+      const field = params.field;
+      const value = params.value || message;
+      // 直接更新 snapshot（不通过 state machine），让 LLM 提取的 field/value 立即生效
+      const newSnapshot = { ...snapshot, [field]: value };
+      const fieldNameMap = { industry:'行业', location:'地点', target:'客群', channels:'渠道' };
+      return wrap({
+        reply: reply || `好的，${fieldNameMap[field]||field} 已更新为：**${value}**`,
+        suggestions: ['修改行业','修改地点','修改客群','查看统计'],
+        config_update: { [field]: value },
+        snapshot: newSnapshot
+      });
+
+    case 'generate_image':
+      return agentGenerateImage(message, snapshot, params.prompt);  // 把 LLM 提取的 prompt 传过去
+
+    case 'generate_video':
+      return agentGenerateVideo(message, snapshot);
+
+    case 'generate_post':
+      return agentGeneratePost(message, snapshot);
+
+    case 'embed_image_in_post':
+      return agentEmbedImageInPost(message, snapshot);
+
+    case 'generate_template':
+      const tmplType = params.type === 'reply' ? 'reply' : 'comment';
+      return agentListOrCreateTemplate(message, tmplType, snapshot);
+
+    case 'add_keywords':
+      return agentAddKeywords(message, snapshot);
+
+    case 'create_task':
+      return agentCreateTask(message, snapshot);
+
+    case 'view_tasks':
+      return agentViewTasks(message, snapshot);
+
+    case 'view_keywords':
+      return { ...wrap(), next_step: 'agent', reply: reply || '前往「关键词监控」页面查看。' };
+
+    case 'view_templates':
+      return { ...wrap(), next_step: 'agent', reply: reply || '前往「评论模板」页面查看。' };
+
+    case 'view_stats':
+      return agentViewStats(message, snapshot);
+
+    case 'view_executions':
+      return agentViewExecutions(message, snapshot);
+
+    case 'view_videos':
+      return { ...wrap(), next_step: 'agent', reply: reply || '前往「视频数据」页面查看。' };
+
+    case 'chat':
+    default:
+      // 普通对话 — 直接用 LLM 提供的 reply
+      return wrap();
+  }
+}
+
 // ============ 待处理动作常量 ============
-const CONFIRM_WORDS = ['是','确定','确认','是的','对的','没错','好','好的','行','可以','生成','要','嗯','ok','yes','yeah','开始吧','开始','搞起','来'];
-const CANCEL_WORDS = ['取消','不要','算了','不了','不做了','不生成','不需要','不'];
+// 确认词/取消词 — 必须是短消息且**完全等于**取消词才算
+// 排除"生成/要/来"等常见中文词（会出现在自然句中误触发）
+// 修复"不需要调整"误判：必须是**整个消息就是**取消词
+const CONFIRM_WORDS = ['是','确定','确认','是的','对的','没错','好','好的','行','可以','嗯','ok','yes','yeah','开始吧','开始','搞起'];
+const CANCEL_WORDS = ['取消','不要','算了','不了','不做了','不生成','不需要','算了'];
+
+/** 判断消息是否是"确认"消息：消息完全就是一个确认词（≤ 6 字符） */
+function isConfirmMessage(msg) {
+  const t = (msg || '').trim();
+  if (!t || t.length > 6) return false;
+  return CONFIRM_WORDS.some(w => t === w);
+}
+
+/** 判断消息是否是"取消"消息：消息完全就是一个取消词（≤ 6 字符），或"取消 + 句末标点" */
+function isCancelMessage(msg) {
+  const t = (msg || '').trim();
+  if (!t || t.length > 8) return false;
+  return CANCEL_WORDS.some(w => {
+    if (t === w) return true;
+    // 允许"取消/不要"后跟逗号/句号/感叹号/换行
+    if (w === '取消' || w === '不要' || w === '算了') {
+      return t.startsWith(w + '，') || t.startsWith(w + ',')
+        || t.startsWith(w + '.') || t.startsWith(w + '。')
+        || t.startsWith(w + '!') || t.startsWith(w + '！');
+    }
+    return false;
+  });
+}
 
 // ============ 关键词生成 ============
 // 核心逻辑：商家通过关键词找到有消费意愿的潜在客户
@@ -244,7 +658,7 @@ function generateTask(snapshot, kws) {
 
 // ============ AI Agent 引擎 ============
 // 解析用户意图，执行对应操作
-function agentProcess(message, snapshot) {
+async function agentProcess(message, snapshot) {
   const msg = message.trim();
   const lmsg = msg.toLowerCase();
   let reply = '', nextStep = 'agent', suggestions = [], actions = [], configUpdate = null;
@@ -286,35 +700,81 @@ function agentProcess(message, snapshot) {
   // 意图识别
   const actions_ = [];
 
-  // ========== 待处理动作处理（生成等待确认） ==========
-  if (snapshot._pendingAction) {
-    const pa = snapshot._pendingAction;
-    const typeName = pa.type === 'generate_image' ? '图片' : pa.type === 'generate_post' ? '小红书帖子' : pa.type === 'generate_template' ? (pa.templateType === 'reply' ? '回复模板' : '评论模板') : '视频';
+  // ========== 待处理动作处理（v2 精简版 — 让 LLM 路由做主决策）============
+  // 这里只处理短确认/取消的快路径；其它情况交给下面的 LLM 路由
+  // 元问题：直接交给 LLM 回答（你叫什么/你是谁/哪个大模型/什么公司等）
+  const metaQuestions = ['你是谁','你叫什么','哪个大模型','哪个模型','你是什么','是哪个','chatgpt','gpt','deepseek','claude','通义','文心','混元','你能做什么','你有什么功能','介绍自己','自我介绍'];
+  if (metaQuestions.some(q => lmsg.includes(q))) {
+    return { reply:'', next_step:'agent_fallback', suggestions:[], actions:[], config_update:null, completed:false, snapshot, _isFallback:true, _forceLLM:true };
+  }
 
-    // 确认 → 执行 API
-    if (CONFIRM_WORDS.some(w => lmsg.includes(w))) {
-      // 帖子生成特殊处理（需等 LLM 异步完成）
+  // ========== 快路径：_pendingAction 状态机的确认/取消 ==========
+  // 关键：只有短消息才算确认/取消；长消息走 LLM 路由
+  if (snapshot._pendingAction) {
+    if (isConfirmMessage(msg)) {
+      // 用户明确确认 → 直接执行 pending action
+      const pa = snapshot._pendingAction;
+      const typeName = pa.type === 'generate_image' ? '图片' : pa.type === 'generate_post' ? '小红书帖子' : pa.type === 'generate_template' ? (pa.templateType === 'reply' ? '回复模板' : '评论模板') : '视频';
+
+      // 帖子生成：用户确认后**立即**调用 LLM 生成（不走 3 步流程）
       if (pa.type === 'generate_post') {
+        // 嵌入图片：先把远程 URL 下载到本地
+        if (pa.imageTaskId) {
+          try {
+            const cloudGen = require('../services/cloudGen');
+            const task = cloudGen.getTask(pa.imageTaskId);
+            if (task && task.resultUrl) pa.imageUrl = await downloadImageLocally(task.resultUrl);
+            else pa.imageUrl = null;
+          } catch (e) { console.error('[agent] 下载嵌入图片失败:', e.message); pa.imageUrl = null; }
+          delete pa.imageTaskId;
+        }
         delete snapshot._pendingAction;
-        return {
-          reply: '⏳ 正在调用 AI 生成小红书帖子，请稍等...',
-          next_step: 'agent_fallback',
-          suggestions: ['查看帖子','添加关键词','生成图片'],
-          actions: [],
-          config_update: { _pendingConfirm: pa },
-          completed: false,
-          snapshot: { ...snapshot }
-        };
+        // 立刻执行帖子生成
+        try {
+          const genResult = await executeGeneratePost(pa);
+          if (genResult.success) {
+            return {
+              reply: '✅ **帖子已生成！**\n\n📝 **' + genResult.title + '**' +
+                (genResult.imageUrl ? '\n\n🖼 已嵌入你刚才生成的图片' : '') +
+                '\n\n已保存到数据库，你可以前往「AI 创作」页面查看和编辑。',
+              next_step: 'agent',
+              suggestions: ['查看帖子','添加关键词','生成图片','统计概况'],
+              actions: [{ type: 'generate_post', postId: genResult.id }],
+              config_update: { _pendingAction: null },
+              completed: false,
+              snapshot: { ...snapshot }
+            };
+          } else {
+            return {
+              reply: '⚠️ 帖子生成失败：' + (genResult.error || '未知错误') + '\n\n你可以稍后再试。',
+              next_step: 'agent',
+              suggestions: ['重试','添加关键词','生成图片'],
+              actions: [],
+              config_update: { _pendingAction: null },
+              completed: false,
+              snapshot: { ...snapshot }
+            };
+          }
+        } catch (e) {
+          return {
+            reply: '⚠️ 帖子生成异常：' + e.message + '\n\n请稍后再试。',
+            next_step: 'agent',
+            suggestions: ['添加关键词','生成图片'],
+            actions: [],
+            config_update: { _pendingAction: null },
+            completed: false,
+            snapshot: { ...snapshot }
+          };
+        }
       }
-      // 模板生成（同步执行）
+
+      // 模板生成：同步执行
       if (pa.type === 'generate_template') {
         delete snapshot._pendingAction;
         const generated = generateTemplatesWithLLM(pa.prompt, pa.templateType);
         if (generated && generated.length > 0) {
           const insert = db.prepare('INSERT INTO templates (type, name, content, description) VALUES (?, ?, ?, ?)');
-          generated.forEach(t => {
-            insert.run(pa.templateType || 'comment', t.name, t.content, t.description || '');
-          });
+          generated.forEach(t => insert.run(pa.templateType || 'comment', t.name, t.content, t.description || ''));
           const reply = '✅ **已为你生成 ' + generated.length + ' 个' + typeName + '：**\n\n' +
             generated.map((t, i) => (i + 1) + '. **' + t.name + '**\n   ' + t.content + (t.description ? '\n   _' + t.description + '_' : '')).join('\n\n') +
             '\n\n已保存到「评论模板」页面，可直接查看。';
@@ -326,19 +786,18 @@ function agentProcess(message, snapshot) {
             completed: false,
             snapshot: { ...snapshot }
           };
-        } else {
-          return {
-            reply: '⚠️ 模板生成失败，请稍后再试。',
-            next_step: 'agent',
-            suggestions: ['重试','添加评论模板','创建任务'],
-            actions: [], config_update: { _pendingAction: null }, completed: false, snapshot: { ...snapshot }
-          };
         }
+        return {
+          reply: '⚠️ 模板生成失败，请稍后再试。',
+          next_step: 'agent',
+          suggestions: ['重试','添加评论模板','创建任务'],
+          actions: [], config_update: { _pendingAction: null }, completed: false, snapshot: { ...snapshot }
+        };
       }
-      // 清除 pending 标记
-      const result = executePendingAction(snapshot);
+
+      // 图片/视频生成：调用 cloudGen
+      const result = await executePendingAction(snapshot);
       delete snapshot._pendingAction;
-      const configUpdate = { _pendingAction: undefined };
       return {
         reply: result.reply,
         next_step: 'agent',
@@ -350,10 +809,10 @@ function agentProcess(message, snapshot) {
       };
     }
 
-    // 取消 → 清除标记
-    if (CANCEL_WORDS.some(w => lmsg.includes(w))) {
+    if (isCancelMessage(msg)) {
+      delete snapshot._pendingAction;
       return {
-        reply: '好的，已取消' + typeName + '生成。你可以随时告诉我新的需求。',
+        reply: '好的，已取消。你可以随时告诉我新的需求。',
         next_step: 'agent',
         suggestions: ['添加关键词','评论模板','创建任务','统计概况'],
         actions: [],
@@ -363,86 +822,43 @@ function agentProcess(message, snapshot) {
       };
     }
 
-    // 细化描述 → 累积到 prompt 中，走 LLM 继续对话
-    const accumulatedPrompt = pa.prompt + '，' + message.replace(/确认|生成|图片|视频|仿作/g,'').trim();
+    // 长消息且不是取消 → 视为"细化描述"，累加到 prompt，直接回确认
+    const pa = snapshot._pendingAction;
+    const accumulatedPrompt = pa.prompt + '，' + msg.replace(/确认|生成|图片|视频|仿作/g,'').trim();
+    const newPendingAction = { ...pa, prompt: accumulatedPrompt };
+    const preview = accumulatedPrompt.length > 200 ? accumulatedPrompt.substring(0, 200) + '...' : accumulatedPrompt;
     return {
-      reply: '',
-      next_step: 'agent_fallback',
-      suggestions: [],
+      reply: '✏️ 已更新待处理描述：\n\n> **新描述**：' + preview + '\n\n确认请回复 **"是"** 或 **"好"** 开始生成，如需继续调整请再告诉我。',
+      next_step: 'agent',
+      suggestions: ['是','好','取消'],
       actions: [],
-      config_update: { _pendingAction: { ...pa, prompt: accumulatedPrompt } },
+      config_update: { _pendingAction: newPendingAction },
       completed: false,
-      snapshot: { ...snapshot },
-      _isFallback: true,
-      _pendingContext: 'user_is_refining_' + pa.type
+      snapshot: { ...snapshot, _pendingAction: newPendingAction }
     };
   }
 
-  // 元问题：直接交给 LLM 回答（你叫什么/你是谁/哪个大模型/什么公司等）
-  const metaQuestions = ['你是谁','你叫什么','哪个大模型','哪个模型','你是什么','是哪个','chatgpt','gpt','deepseek','claude','通义','文心','混元','你能做什么','你有什么功能','介绍自己','自我介绍'];
-  if (metaQuestions.some(q => lmsg.includes(q))) {
-    return { reply:'', next_step:'agent_fallback', suggestions:[], actions:[], config_update:null, completed:false, snapshot, _isFallback:true, _forceLLM:true };
+  // ========== LLM 路由（v2 - 主路由器）============
+  // 旧版：使用大量 `lmsg.includes(...)` 关键词匹配 → 容易误触发（如"要"在新需求中也常见）
+  // 新版：让 LLM 学习所有规则和 API 映射，由它决定调用哪个 handler
+  const userId = agentProcess.userId || 1;
+  const decision = await llmRouteIntent(msg, snapshot, userId);
+
+  // LLM 决定是 chat（普通对话/无法识别）→ 直接返回 LLM 的 reply
+  if (decision.intent === 'chat') {
+    return {
+      reply: decision.reply || '我不太理解你的需求，可以换个说法试试。',
+      next_step: 'agent',
+      suggestions: decision.suggestions.length ? decision.suggestions : ['添加关键词','生成图片','仿作视频','统计概况'],
+      actions: [],
+      config_update: null,
+      completed: false,
+      snapshot: { ...snapshot }
+    };
   }
 
-  // 关键词：仅当用户明确表达添加/生成意图时触发（避免"通过关键词..."这种描述性语句被误识别为添加关键词）
-  if (/(添加|加|生成|要|来)(一些|几个|点)?(关键词|关键字|监控词)/.test(lmsg)
-      || lmsg.includes('监控词')
-      || (lmsg.includes('添加') && (lmsg.includes('词') || lmsg.includes('监控')))) {
-    return agentAddKeywords(msg, snapshot);
-  }
-
-  // 图片生成（仅首次明确意图时触发 API）
-  if (lmsg.includes('图片') || lmsg.includes('生成图') || lmsg.includes('做图') || lmsg.includes('海报')
-      || lmsg.includes('画一张') || lmsg.includes('生成一张') || lmsg.includes('做一张')) {
-    return agentGenerateImage(msg, snapshot);
-  }
-
-  // 小红书帖子生成
-  if (lmsg.includes('帖子') || lmsg.includes('小红书') || lmsg.includes('笔记') || (lmsg.includes('生成') && lmsg.includes('文案'))) {
-    return agentGeneratePost(msg, snapshot);
-  }
-
-  // 创建/查看任务（必须放在视频/模板之前 — 用户说"获取视频的自动任务"时优先识别为任务）
-  if (lmsg.includes('任务') || lmsg.includes('自动') || lmsg.includes('定时') || lmsg.includes('执行')) {
-    if (lmsg.includes('创建')||lmsg.includes('添加')||lmsg.includes('新建')||lmsg.includes('开始')||lmsg.includes('生成')) {
-      return agentCreateTask(msg, snapshot);
-    }
-    return agentViewTasks(msg, snapshot);
-  }
-
-  // 视频仿作
-  if (lmsg.includes('视频') || lmsg.includes('仿作') || lmsg.includes('仿制') || lmsg.includes('复制视频')
-      || lmsg.includes('视频链接') || lmsg.includes('抖音链接')) {
-    return agentGenerateVideo(msg, snapshot);
-  }
-
-  // 评论模板（同时支持"模板"和"模版"）
-  if ((lmsg.includes('评论')||lmsg.includes('话术')) && (lmsg.includes('模板')||lmsg.includes('模版')||lmsg.includes('添加')||lmsg.includes('查看')||lmsg.includes('有哪些')||lmsg.includes('生成'))) {
-    return agentListOrCreateTemplate(msg, 'comment', snapshot);
-  }
-
-  // 回复模板
-  if ((lmsg.includes('回复')||lmsg.includes('回复话术')) && (lmsg.includes('模板')||lmsg.includes('模版')||lmsg.includes('添加')||lmsg.includes('查看')||lmsg.includes('有哪些')||lmsg.includes('生成'))) {
-    return agentListOrCreateTemplate(msg, 'reply', snapshot);
-  }
-
-  // 执行情况
-  if (lmsg.includes('执行情况')||lmsg.includes('执行结果')||lmsg.includes('运行')||lmsg.includes('反馈')||lmsg.includes('结果')) {
-    return agentViewExecutions(msg, snapshot);
-  }
-
-  // 查看统计
-  if (lmsg.includes('统计')||lmsg.includes('概况')||lmsg.includes('数据')||lmsg.includes('总览')||lmsg.includes('多少')) {
-    return agentViewStats(msg, snapshot);
-  }
-
-  // 修改配置
-  if (lmsg.includes('配置')||lmsg.includes('行业')||lmsg.includes('地点')||lmsg.includes('客群')||lmsg.includes('渠道')||lmsg.includes('改')) {
-    return agentModifyConfig(msg, snapshot);
-  }
-
-  // 默认：标记为 fallback，路由层会尝试调用真实 LLM
-  return { reply:'', next_step:'agent_fallback', suggestions, actions, config_update:configUpdate, completed:false, snapshot, _isFallback:true };
+  // 其它 intent → 派发到对应的 handler
+  return executeAgentIntent(decision, msg, snapshot);
 }
 
 // ---- 引导流程 ----
@@ -560,20 +976,23 @@ function agentGeneratePost(message, snapshot) {
   // 构建 pending 动作（与图片/视频生成类似：先确认再执行）
   const action = { type: 'generate_post', keywords };
   return {
-    reply: '',
-    next_step: 'agent_fallback',
-    suggestions: [],
+    reply: '📝 即将生成小红书帖子（关键词：' + keywords + '）：\n\n确认请回复 **"是"** 或 **"好"** 开始生成，如需更换关键词请直接告诉我。',
+    next_step: 'agent',
+    suggestions: ['是','好','取消','换关键词'],
     actions: [],
     config_update: { _pendingAction: action },
     completed: false,
-    snapshot: { ...snapshot },
-    _isFallback: true
+    snapshot: { ...snapshot, _pendingAction: action }
   };
 }
 
 // 执行帖子生成 — 调用 LLM 生成并保存到数据库
 async function executeGeneratePost(action) {
   const kws = action.keywords || '';
+  // 生成一个随机种子，使每次调用 LLM 都产生不同内容（即使关键词相同）
+  const seed = Date.now().toString(36) + Math.random().toString(36).substring(2, 6);
+  const seasonRefs = ['这个季节', '最近', '刚发现的', '偷偷告诉你们', '不得不推荐'];
+  const seasonRef = seasonRefs[Math.floor(Math.random() * seasonRefs.length)];
   try {
     const https = require('https');
     const http = require('http');
@@ -584,9 +1003,13 @@ async function executeGeneratePost(action) {
     if (provider && apiKey) {
       const baseUrl = (process.env.LLM_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
       const model = process.env.LLM_MODEL || 'gpt-3.5-turbo';
-      const promptText = '你是一个专业的小红书内容创作者。请根据以下关键词，生成一篇小红书种草帖子。\n关键词：' + kws + '\n\n请按以下格式返回：\n标题：[吸引眼球的标题]\n正文：[正文内容，使用emoji，分段清晰]\n话题标签：[#标签1 #标签2 #标签3 ...]\n封面描述：[封面图的描述]';
+      const promptText = '你是一个专业的小红书内容创作者，每次生成的内容都必须是**原创且不重复**的。\n' +
+        '请根据以下关键词，' + seasonRef + '写一篇小红书种草帖子（要求与之前写过的任何帖子**完全不同**，换个角度、换个场景、换个表达方式）。\n' +
+        '关键词：' + kws + '\n' +
+        '随机种子：' + seed + '（请用此种子确保每次生成的内容不同，例如不同的故事开头、不同的体验分享、不同的推荐理由）\n\n' +
+        '请按以下格式返回：\n标题：[吸引眼球的标题]\n正文：[正文内容，使用emoji，分段清晰]\n话题标签：[#标签1 #标签2 #标签3 ...]\n封面描述：[封面图的描述]';
 
-      const llmBody = JSON.stringify({model, messages:[{role:'user',content:promptText}], max_tokens:1200, temperature:0.8});
+      const llmBody = JSON.stringify({model, messages:[{role:'user',content:promptText}], max_tokens:1200, temperature:0.9});
       const response = await new Promise((resolve, reject) => {
         const mod = require(baseUrl.startsWith('https') ? 'https' : 'http');
         const req = mod.request(baseUrl + '/chat/completions', {method:'POST', headers:{'Content-Type':'application/json','Authorization':'Bearer '+apiKey}}, (r) => {
@@ -606,19 +1029,65 @@ async function executeGeneratePost(action) {
     }
 
     if (!title) {
-      title = '【' + kws + '】看完这篇你就懂了！';
-      content = '姐妹们！今天要给大家安利一个关于 **' + kws + '** 的宝藏！\n\n我也是踩了好多坑才发现的，真的太上头了！\n\n有问题的姐妹欢迎评论区交流~';
-      hashtagsArr = ['#' + kws.replace(/[,，、]/g, ' #'), '#推荐', '#种草'];
+      // LLM 调用失败时的降级方案：从多个模板中随机选一个
+      const fallbackTitles = [
+        '【' + kws + '】' + (['亲测有效！', '后悔没早发现！', '打工人必看！', '谁还没试过？', '第二杯半价！'][Math.floor(Math.random()*5)]),
+        (['小白必读｜', '干货分享｜', '保姆级教程｜', '姐妹们冲！｜'][Math.floor(Math.random()*4)]) + kws + '全攻略',
+        '原来' + kws + '还能这样？！' + (['我哭了', '太香了', '没想到'][Math.floor(Math.random()*3)])
+      ];
+      title = fallbackTitles[Math.floor(Math.random() * fallbackTitles.length)];
+      const openers = ['姐妹们！今天要给大家安利一个关于 **' + kws + '** 的宝藏！', '**' + kws + '**最近也太火了吧！我赶紧去试了一下，', '发现一家做 **' + kws + '** 超棒的地方，必须分享！'];
+      const bodies = ['我也是踩了好多坑才发现的，真的太上头了！', '体验感拉满，性价比超高，不冲真的亏！', '亲测了3家才找到的宝藏，姐妹们冲呀！'];
+      const closers = ['有问题的姐妹欢迎评论区交流~', '赶紧收藏起来，下次去就不用愁了！', '有什么问题可以私信我哦~'];
+      content = openers[Math.floor(Math.random() * openers.length)] + '\n\n' +
+        bodies[Math.floor(Math.random() * bodies.length)] + '\n\n' +
+        closers[Math.floor(Math.random() * closers.length)];
+      hashtagsArr = ['#' + kws.replace(/[,，、]/g, ' #'), '#' + ['探店', '种草', '打卡', '宝藏', '推荐'][Math.floor(Math.random()*5)], '#必看'];
       coverDesc = kws + '相关的精美展示图';
     }
 
-    const stmt = db.prepare(`INSERT INTO generated_posts (keywords, prompt, title, content, hashtags, cover_desc, platform, status) VALUES (?, ?, ?, ?, ?, ?, 'xiaohongshu', 'draft')`);
-    stmt.run(kws, kws, title, content, JSON.stringify(hashtagsArr), coverDesc);
+    const stmt = db.prepare(`INSERT INTO generated_posts (keywords, prompt, title, content, hashtags, cover_desc, image_url, platform, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'xiaohongshu', 'draft')`);
+    stmt.run(kws, kws, title, content, JSON.stringify(hashtagsArr), coverDesc, action.imageUrl || null);
     const id = db.prepare('SELECT MAX(id) as id FROM generated_posts').get().id;
-    return { success: true, title, id };
+    return { success: true, title, id, imageUrl: action.imageUrl || null };
   } catch(e) {
     return { success: false, error: e.message };
   }
+}
+
+/**
+ * 把远程图片下载到本地（与 routes/api.js 中的 /gen/download-image 一致，
+ * 这里是 agent 内部使用，避免再发一次 HTTP 调用）。
+ */
+async function downloadImageLocally(remoteUrl) {
+  const fs = require('fs');
+  const path = require('path');
+  const dir = path.join(__dirname, '..', '..', 'public', 'data', 'images');
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+
+  const ext = (remoteUrl.match(/\.(png|jpg|jpeg|webp|gif)(\?|$)/i) || [])[1] || 'png';
+  const filename = `post_${Date.now()}_${Math.random().toString(36).substring(2, 6)}.${ext}`;
+  const filepath = path.join(dir, filename);
+
+  const mod = remoteUrl.startsWith('https') ? require('https') : require('http');
+  const fetchOnce = (url) => new Promise((resolve, reject) => {
+    mod.get(url, (r) => {
+      if (r.statusCode && r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) {
+        fetchOnce(r.headers.location).then(resolve).catch(reject);
+      } else if (r.statusCode === 200) {
+        const chunks = [];
+        r.on('data', c => chunks.push(c));
+        r.on('end', () => resolve(Buffer.concat(chunks)));
+        r.on('error', reject);
+      } else {
+        reject(new Error('HTTP ' + r.statusCode));
+      }
+    }).on('error', reject);
+  });
+
+  const buf = await fetchOnce(remoteUrl);
+  fs.writeFileSync(filepath, buf);
+  return '/data/images/' + filename;
 }
 
 // 用 LLM 根据业务信息生成多条评论/回复模板（同步实现）
@@ -710,24 +1179,96 @@ function agentAddKeywords(message, snapshot) {
 function startPendingAction(type, initialPrompt, snapshot, templateType) {
   const action = { type, prompt: initialPrompt };
   if (templateType) action.templateType = templateType;
-  return { reply:'', next_step:'agent_fallback', suggestions:[], actions:[],
-    config_update:{ _pendingAction: action }, completed:false, snapshot, _isFallback:true };
+  // 构造确认 prompt（不再用 _isFallback，否则会被旧版 LLM 聊天兜底覆盖）
+  const preview = (initialPrompt || '').length > 200 ? initialPrompt.substring(0, 200) + '...' : (initialPrompt || '');
+  let reply = '';
+  if (type === 'generate_image') {
+    reply = '🖼 即将生成图片：\n\n> **描述**：' + preview + '\n\n确认请回复 **"是"** 或 **"好"** 开始生成，如需调整描述请直接告诉我。';
+  } else if (type === 'generate_video') {
+    reply = '🎬 即将仿作视频：\n\n> **描述**：' + preview + '\n\n确认请回复 **"是"** 或 **"好"** 开始仿作，如需调整请直接告诉我。';
+  } else if (type === 'generate_template') {
+    const tName = templateType === 'reply' ? '回复模板' : '评论模板';
+    reply = '📝 即将生成' + tName + '：\n\n> **描述**：' + preview + '\n\n确认请回复 **"是"** 或 **"好"** 开始生成。';
+  } else {
+    reply = '即将执行 ' + type + '：' + preview + '\n\n确认请回复"是"或"好"。';
+  }
+  return {
+    reply,
+    next_step: 'agent',
+    suggestions: ['是','好','取消','调整描述'],
+    actions: [],
+    config_update: { _pendingAction: action },
+    completed: false,
+    snapshot: { ...snapshot, _pendingAction: action }
+  };
 }
 
-function agentGenerateImage(message, snapshot) {
-  const desc = message.replace(/生成|图片|做图|海报|画一张|帮我|请/g,'').trim() || (snapshot.industry||'获客宣传') + '宣传图';
-  const prompt = desc + (snapshot.location ? '，' + snapshot.location : '') + (snapshot.target ? '，' + snapshot.target : '') + '风格精美';
+function agentGenerateImage(message, snapshot, llmPrompt) {
+  // 优先用 LLM 提取的 prompt；LLM 没提供时再用正则从 message 提取
+  let prompt = (llmPrompt && llmPrompt.trim()) || '';
+  if (!prompt) {
+    const desc = message.replace(/生成|图片|做图|海报|画一张|帮我|请/g,'').trim() || (snapshot.industry||'获客宣传') + '宣传图';
+    prompt = desc + (snapshot.location ? '，' + snapshot.location : '') + (snapshot.target ? '，' + snapshot.target : '') + '风格精美';
+  } else if (snapshot.location && !prompt.includes(snapshot.location)) {
+    prompt += '，' + snapshot.location;
+  }
   return startPendingAction('generate_image', prompt, snapshot);
+}
+
+/**
+ * 把"刚才生成的图片"嵌入到小红书帖子里
+ * 1. 查 cloudGen 最近一张已完成的图
+ * 2. 下载到本地（如果还没下载）
+ * 3. 走 generate_post 流程，但带上 imageUrl
+ */
+function agentEmbedImageInPost(message, snapshot) {
+  const cloudGen = require('../services/cloudGen');
+  const latest = cloudGen.getLatestImage();
+  if (!latest) {
+    return {
+      reply: '⚠️ 还没有生成过图片，请先说"生成一张 XXX 图片"。',
+      next_step: 'agent',
+      suggestions: ['生成图片','添加关键词','统计概况'],
+      actions: [],
+      config_update: null,
+      completed: false,
+      snapshot
+    };
+  }
+
+  // 提取关键词（如果有）
+  const kwMatch = message.match(/关键词[:：\s]*([^，,。]+)/) || message.match(/关于[:：\s]*([^，,。]+)/);
+  const keywords = kwMatch ? kwMatch[1].trim() : (snapshot.industry || '') + (snapshot.location || '') + '推荐';
+
+  // 设置 pending 动作，附带 imageTaskId（executePendingAction 时再下载并解析 imageUrl）
+  const action = { type: 'generate_post', keywords, imageTaskId: latest.id };
+  const preview = latest.resultUrl.length > 60 ? latest.resultUrl.substring(0, 60) + '…' : latest.resultUrl;
+  const reply = '🖼 找到刚才生成的图片：\n' +
+    '> 描述：' + (latest.prompt || '').substring(0, 50) + '\n' +
+    '> 链接：' + preview + '\n\n' +
+    '📝 将基于此图片生成一篇小红书帖子，关键词：**' + keywords + '**\n\n' +
+    '确认请回复"是"或"好"，如需修改关键词请直接告诉我。';
+  return {
+    reply,
+    next_step: 'agent',
+    suggestions: ['是','好','换关键词','取消'],
+    actions: [],
+    config_update: { _pendingAction: action },
+    completed: false,
+    snapshot: { ...snapshot }
+  };
 }
 
 function agentGenerateVideo(message, snapshot) {
   const urlMatch = message.match(/(https?:\/\/[^\s]+)/);
   const url = urlMatch ? urlMatch[1] : '';
   if (url) {
-    const prompt = '仿作视频：' + url;
+    // 把 URL 之外的用户描述也带上（如"美甲宣传的类似视频，要用卡通的形象"）
+    const description = message.replace(url, '').replace(/参照|这个|视频|仿作|仿制|做一个|制作一个|生成一个|类似/gi, '').trim();
+    const prompt = (description ? description + '，参考视频：' + url : '仿作视频：' + url);
     return startPendingAction('generate_video', prompt, snapshot);
   }
-  return { reply:'请提供需要仿作的视频链接，例如：\n"仿作这个视频 https://www.douyin.com/video/xxxxx"', next_step:'agent', suggestions:['生成图片','添加关键词','评论模板'], actions:[], config_update:null, completed:false, snapshot };
+  return { reply:'请提供需要仿作的视频链接，例如：\n"仿作这个视频 https://www.douyin.com/video/xxxxx"\n"根据这个视频生成类似的 https://www.bilibili.com/video/BV1xxx"', next_step:'agent', suggestions:['生成图片','添加关键词','评论模板'], actions:[], config_update:null, completed:false, snapshot };
 }
 
 
@@ -739,7 +1280,7 @@ function agentGenerateVideo(message, snapshot) {
  */
 function executePendingAction(snapshot) {
   const action = snapshot._pendingAction;
-  if (!action) return { success: false, message: '没有待处理的动作' };
+  if (!action) return Promise.resolve({ success: false, message: '没有待处理的动作' });
 
   // 帖子生成走独立路径（LLM 生成 → 保存到数据库）
   if (action.type === 'generate_post') {
@@ -748,41 +1289,38 @@ function executePendingAction(snapshot) {
     const promise = executeGeneratePost(action).then(result => {
       return result;
     });
-    return { success: true, _pendingPromise: promise, type: 'generate_post', keywords: action.keywords };
+    return Promise.resolve({ success: true, _pendingPromise: promise, type: 'generate_post', keywords: action.keywords });
   }
 
   const typeName = action.type === 'generate_image' ? '图片' : '视频';
-  let taskId = null;
-  let apiError = null;
+  const typeKey = action.type === 'generate_image' ? 'image' : 'video';
 
-  try {
-    const cloudGen = require('../services/cloudGen');
-    const result = action.type === 'generate_image'
-      ? cloudGen.submitImageTask({ prompt: action.prompt })
-      : cloudGen.submitVideoTask({ prompt: action.prompt });
-    if (result && result.success !== false) {
-      taskId = result.taskId || result.task_id || null;
-    } else {
-      apiError = result?.message || '生成失败';
+  // 图片/视频生成走 cloudGen.submitTask（async，立即入队，taskId 立即返回）
+  return (async () => {
+    let taskId = null;
+    let apiError = null;
+    try {
+      const cloudGen = require('../services/cloudGen');
+      taskId = await cloudGen.submitTask(typeKey, action.prompt);
+    } catch (e) {
+      apiError = e.message;
     }
-  } catch(e) {
-    apiError = e.message;
-  }
 
-  let reply;
-  if (taskId) {
-    reply = '✅ **确认！正在提交**' + typeName + '生成任务...\n\n' +
-      '**任务 ID**：`' + taskId + '`\n' +
-      '**描述**：' + action.prompt + '\n\n' +
-      '请前往「AI 创作」页面查看生成进度。' +
-      (action.type === 'generate_image' ? '图片生成通常需要 10-30 秒。' : '视频生成通常需要 1-5 分钟。');
-  } else {
-    reply = '⚠️ 提交失败：' + (apiError || '未知错误') +
-      (apiError && apiError.includes('凭证') ? '\n\n请先在「AI 创作」页面配置腾讯云凭证。' : '') +
-      '\n\n你可以稍后再试，或让我做其他事情。';
-  }
+    let reply;
+    if (taskId) {
+      reply = '✅ **确认！正在提交**' + typeName + '生成任务...\n\n' +
+        '**任务 ID**：`' + taskId + '`\n' +
+        '**描述**：' + action.prompt + '\n\n' +
+        '请前往「AI 创作」页面查看生成进度。' +
+        (typeKey === 'image' ? '图片生成通常需要 10-30 秒。' : '视频生成通常需要 1-5 分钟。');
+    } else {
+      reply = '⚠️ 提交失败：' + (apiError || '未知错误') +
+        (apiError && apiError.includes('凭证') ? '\n\n请先在「AI 创作」页面配置腾讯云凭证。' : '') +
+        '\n\n你可以稍后再试，或让我做其他事情。';
+    }
 
-  return { success: true, reply, taskId };
+    return { success: true, reply, taskId };
+  })();
 }
 
 function agentListOrCreateTemplate(message, type, snapshot) {
@@ -968,32 +1506,42 @@ router.post('/chat', async (req, res) => {
     }
   } catch(e){ /* ignore */ }
 
-  // ===== 处理 _pendingConfirm（异步帖子生成确认） =====
+  // ===== 处理 _pendingConfirm（异步帖子生成确认） — 必须用户明确确认才执行 =====
   if (snapshot._pendingConfirm) {
-    const pending = snapshot._pendingConfirm;
-    delete snapshot._pendingConfirm;
-    try {
-      const genResult = await executeGeneratePost(pending);
-      if (genResult.success) {
+    if (isConfirmMessage(message)) {
+      const pending = snapshot._pendingConfirm;
+      delete snapshot._pendingConfirm;
+      try {
+        const genResult = await executeGeneratePost(pending);
+        if (genResult.success) {
+          res.json({ success:true,
+            reply: '✅ **帖子已生成！**\n\n📝 **' + genResult.title + '**' +
+              (genResult.imageUrl ? '\n\n🖼 已嵌入你刚才生成的图片' : '') +
+              '\n\n已保存到数据库，你可以前往「AI 创作」页面查看和编辑。',
+            next_step:'agent', suggestions:['查看帖子','添加关键词','生成图片','统计概况'], actions:[{type:'generate_post', postId:genResult.id}],
+            config_update:{}, completed:false, snapshot:{...snapshot}
+          });
+          return;
+        } else {
+          res.json({ success:true,
+            reply: '⚠️ 帖子生成失败：' + (genResult.error || '未知错误') + '\n\n你可以稍后再试。',
+            next_step:'agent', suggestions:['重试','添加关键词','生成图片'], actions:[], config_update:{}, completed:false, snapshot:{...snapshot}
+          });
+          return;
+        }
+      } catch(e) {
         res.json({ success:true,
-          reply: '✅ **帖子已生成！**\n\n📝 **' + genResult.title + '**\n\n已保存到数据库，你可以前往「AI 创作」页面查看和编辑。',
-          next_step:'agent', suggestions:['查看帖子','添加关键词','生成图片','统计概况'], actions:[{type:'generate_post', postId:genResult.id}],
-          config_update:{}, completed:false, snapshot:{...snapshot}
-        });
-        return;
-      } else {
-        res.json({ success:true,
-          reply: '⚠️ 帖子生成失败：' + (genResult.error || '未知错误') + '\n\n你可以稍后再试。',
-          next_step:'agent', suggestions:['重试','添加关键词','生成图片'], actions:[], config_update:{}, completed:false, snapshot:{...snapshot}
+          reply: '⚠️ 帖子生成异常：' + e.message + '\n\n请稍后再试。',
+          next_step:'agent', suggestions:['添加关键词','生成图片'], actions:[], config_update:{}, completed:false, snapshot:{...snapshot}
         });
         return;
       }
-    } catch(e) {
-      res.json({ success:true,
-        reply: '⚠️ 帖子生成异常：' + e.message + '\n\n请稍后再试。',
-        next_step:'agent', suggestions:['添加关键词','生成图片'], actions:[], config_update:{}, completed:false, snapshot:{...snapshot}
-      });
-      return;
+    } else if (isCancelMessage(message)) {
+      delete snapshot._pendingConfirm;
+      // 继续处理新消息
+    } else {
+      // 用户没确认也没取消 — 清掉残留，按新消息处理（不再无条件触发 post 生成！）
+      delete snapshot._pendingConfirm;
     }
   }
 
@@ -1031,7 +1579,8 @@ router.post('/chat', async (req, res) => {
       result = { reply:'好的，获客渠道已更新为：' + message, next_step:'agent', suggestions:['添加关键词','创建任务','查看统计'], actions:[], config_update:{channels:message}, completed:false, snapshot:{...snapshot,channels:message} };
       break;
     default:
-      result = agentProcess(message, snapshot);
+      agentProcess.userId = userId;  // 注入 userId 供 LLM 路由使用
+      result = await agentProcess(message, snapshot);
       break;
   }
 
@@ -1049,7 +1598,14 @@ router.post('/chat', async (req, res) => {
 
         const llmReply = await callLLM(llmMessages, snapshot);
         if (llmReply && llmReply.length > 0) {
-          result.reply = llmReply;
+          // 安全过滤：阻止 LLM 撒谎说"已启动/已生成/已完成" — 因为这个分支是 fallback，不应该执行任何动作
+          const lieRegex = /(已为你|马上为你|预计.{0,5}分钟|已启动|已生成|已保存|已创建|我帮你.{0,4}(做|生成|建|调|创建))/i;
+          if (lieRegex.test(llmReply)) {
+            console.warn('[LLM fallback] 检测到 LLM 撒谎，丢弃其回复:', llmReply.substring(0, 100));
+            result.reply = '💬 我不太理解你的需求，可以换个说法试试。\n\n例如：\n• "生成一张美甲宣传图"\n• "添加关键词 东莞美甲"\n• "查看我的任务"';
+          } else {
+            result.reply = llmReply;
+          }
           result.next_step = 'agent';
           result.suggestions = ['添加关键词','生成图片','评论模板','查看统计'];
           result._llmUsed = true;

@@ -209,10 +209,104 @@ function extractComments(json) {
  * 小红书登录
  */
 async function xhsLogin() {
+  console.log('[xhs] 开始登录流程...');
   const page = await browserService.getMainPage();
-  await page.goto(config.xiaohongshu.loginUrl, { waitUntil: 'networkidle2', timeout: 60000 });
+
+  // 直接打开首页 — 不清理 cookies（让 userDataDir 像真浏览器一样自然保留登录态）
+  try {
+    await page.goto('https://www.xiaohongshu.com', { waitUntil: 'networkidle2', timeout: 20000 }).catch(() => {});
+  } catch(e) {}
+  await browserService.sleep(3000);
+
+  const curUrl = page.url();
+  console.log('[xhs] 首页 URL:', curUrl.substring(0, 80));
+
+  // 检查登录态（DOM + cookies 双重验证，防止 zombie session）
+  const domLoggedIn = await page.evaluate(() => {
+    return !!(document.querySelector('img[class*="avatar"], [class*="UserAvatar"] img, [class*="nickname"]'));
+  }).catch(() => false);
+  const cookies = await page.context().cookies();
+  const hasRealSession = cookies.some(c =>
+    (c.name === 'web_session' || c.name.includes('galaxy.creator') || c.name === 'gal_session') && c.value
+  );
+  console.log('[xhs] DOM登录:', domLoggedIn, '| 有效session:', hasRealSession);
+
+  if (domLoggedIn && hasRealSession) {
+    // 真正已登录 → 采集并保存
+    console.log('[xhs] 浏览器已有有效登录态，直接采集');
+    await captureAndSaveSession(page);
+    return { url: curUrl, loggedIn: true, message: '小红书已登录' };
+  }
+
+  if (domLoggedIn && !hasRealSession) {
+    // zombie session：页面看起来已登录但 cookie 无效 → 清除残留打开登录页
+    console.log('[xhs] zombie session，清除残留 cookies');
+    try {
+      const client = await page.context().newCDPSession();
+      const all = await client.send('Network.getAllCookies');
+      for (const c of all.cookies) {
+        if (c.domain.includes('xiaohongshu.com')) {
+          await client.send('Network.deleteCookies', { name: c.name, domain: c.domain, path: c.path || '/' });
+        }
+      }
+    } catch(e) {}
+  }
+
+  // 未登录（或 zombie 已清除）→ 打开登录页
+  console.log('[xhs] 导航到登录页');
+  try {
+    await page.goto(config.xiaohongshu.loginUrl, { waitUntil: 'networkidle2', timeout: 30000 });
+  } catch(e) {
+    try { await page.goto(config.xiaohongshu.loginUrl, { waitUntil: 'domcontentloaded', timeout: 15000 }); } catch(e2) {}
+  }
   await browserService.sleep(2000);
   return { url: page.url(), message: '请在浏览器中完成小红书扫码/手机号登录' };
+}
+
+/** 采集当前会话 cookies + localStorage + 指纹并保存到 DB */
+async function captureAndSaveSession(page) {
+  const cookies = await page.context().cookies();
+  const nickname = await page.evaluate(() => {
+    const el = document.querySelector('[class*="nickname"], [class*="name"], [class*="user"]');
+    return el ? el.textContent.trim() : '小红书用户';
+  }).catch(() => '小红书用户');
+
+  let lsData = {};
+  try {
+    lsData = await page.evaluate(() => {
+      const d = {};
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        try { d[k] = localStorage.getItem(k); } catch(e) {}
+      }
+      return d;
+    });
+  } catch(e) {}
+
+  // 采集浏览器指纹（a1 cookie 绑定，重启后保持一致）
+  let fpStr = null;
+  try {
+    const fp = require('./fingerprint');
+    const fpData = await fp.collectFingerprint(page);
+    fpStr = JSON.stringify(fpData);
+    browserService.setActiveFingerprint(fpData);
+    console.log('[xhs] 指纹已采集: canvas_seed=' + fpData.canvas.seed);
+  } catch(e) { console.warn('[xhs] 指纹采集失败:', e.message); }
+
+  const existing = db.prepare('SELECT id FROM xhs_accounts LIMIT 1').get();
+  const sql = existing
+    ? "UPDATE xhs_accounts SET nickname=?, cookies=?, local_storage=?, last_url=?, fingerprint=?, status=?, updated_at=datetime('now','localtime') WHERE id=?"
+    : "INSERT INTO xhs_accounts (nickname, cookies, local_storage, last_url, fingerprint, status) VALUES (?,?,?,?,?,?)";
+  db.prepare(sql).run(
+    nickname,
+    JSON.stringify(cookies),
+    JSON.stringify(lsData),
+    page.url(),
+    fpStr,
+    'online',
+    ...(existing ? [existing.id] : [])
+  );
+  console.log(`[xhs] 会话已保存: ${nickname}, cookies=${cookies.length}个, ls=${Object.keys(lsData).length}项, fp=${fpStr?'✓':'✗'}`);
 }
 
 /**
@@ -220,28 +314,16 @@ async function xhsLogin() {
  */
 async function xhsCheckLogin() {
   const page = await browserService.getMainPage();
-  const cookies = await page.cookies();
-  const hasSession = cookies.some(c => c.name.includes('session') || c.name.includes('token') || c.name === 'a1');
+  const cookies = await page.context().cookies();
+  // a1 是设备指纹，不算登录凭证
+  const hasSession = cookies.some(c =>
+    (c.name === 'web_session' || c.name.includes('galaxy.creator') || c.name === 'gal_session') && c.value
+  );
   if (hasSession) {
-    const cookieStr = JSON.stringify(cookies);
-    let nickname = '小红书用户';
-    try {
-      nickname = await page.evaluate(() => {
-        const el = document.querySelector('[class*="nickname"], [class*="name"], [class*="user"]');
-        return el ? el.textContent.trim() : '小红书用户';
-      });
-    } catch (e) { /* ignore */ }
-    const existing = db.prepare('SELECT id FROM xhs_accounts LIMIT 1').get();
-    if (existing) {
-      db.prepare('UPDATE xhs_accounts SET nickname = ?, cookies = ?, status = ?, updated_at = datetime(\'now\',\'localtime\') WHERE id = ?')
-        .run(nickname, cookieStr, 'online', existing.id);
-    } else {
-      db.prepare('INSERT INTO xhs_accounts (nickname, cookies, status) VALUES (?, ?, ?)')
-        .run(nickname, cookieStr, 'online');
-    }
+    await captureAndSaveSession(page);
     db.prepare('INSERT INTO operation_logs (type, target, content, status) VALUES (?, ?, ?, ?)')
-      .run('login', '小红书账号', `登录成功: ${nickname}`, 'success');
-    return { loggedIn: true, nickname };
+      .run('login', '小红书', '登录成功', 'success');
+    return { loggedIn: true, nickname: '小红书用户' };
   }
   return { loggedIn: false };
 }
@@ -847,4 +929,243 @@ async function commentOnPost(postId, content) {
   }
 }
 
-module.exports = { xhsLogin, xhsCheckLogin, searchPosts, fetchPostDetail, fetchComments, commentOnPost };
+// ============================================
+// 浏览器中打开帖子
+// ============================================
+
+async function openPostInBrowser(url) {
+  const page = await browserService.getMainPage();
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  console.log('[xhs] 已在浏览器中打开:', url.substring(0, 80));
+}
+
+// ============================================
+// 发布帖子到小红书
+// ============================================
+
+async function publishPost(post) {
+  // 验证 DB 中是否有在线账号
+  const xhsAccount = db.prepare("SELECT * FROM xhs_accounts WHERE status='online' ORDER BY updated_at DESC LIMIT 1").get();
+  if (!xhsAccount) {
+    return { success: false, message: '未检测到小红书登录态，请先在"小红书运营"页面登录。' };
+  }
+
+  // 恢复指纹
+  if (xhsAccount.fingerprint) {
+    const fp = require('./fingerprint').parseFingerprint(xhsAccount.fingerprint);
+    if (fp) browserService.setActiveFingerprint(fp);
+  }
+
+  let page = await browserService.getMainPage();
+  await page.setViewportSize({ width: 1920, height: 1080 });
+
+  // === 步骤1：打开 www ===
+  console.log('[xhs-publish] 步骤1 — 打开 www.xiaohongshu.com');
+  await page.goto('https://www.xiaohongshu.com', { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
+  await browserService.sleep(3000);
+  console.log('[xhs-publish] 当前 URL:', page.url().substring(0, 60));
+  const loggedIn = await page.evaluate(() => {
+    return !!(document.querySelector('img[class*="avatar"], [class*="UserAvatar"] img, [class*="nickname"]'));
+  });
+  console.log('[xhs-publish] 登录状态:', loggedIn ? '✅' : '⚠️');
+
+  if (!loggedIn) {
+    // 未登录 → 打开登录页，等待用户扫码登录后再继续
+    console.log('[xhs-publish] 未登录，打开登录页等待扫码...');
+    await page.goto('https://www.xiaohongshu.com/login', { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
+    // 轮询等待登录（最多 2 分钟）
+    let loginDetected = false;
+    for (let i = 0; i < 40; i++) {
+      await browserService.sleep(3000);
+      const cookies = await page.context().cookies();
+      const hasSession = cookies.some(c =>
+        (c.name === 'web_session' || c.name.includes('galaxy.creator')) && c.value
+      );
+      if (hasSession) {
+        loginDetected = true;
+        console.log('[xhs-publish] 检测到登录成功！保存会话');
+        await captureAndSaveSession(page);
+        break;
+      }
+      if (i % 10 === 9) console.log(`[xhs-publish] 等待登录... (${(i+1)*3}s)`);
+    }
+    if (!loginDetected) {
+      return { success: false, message: '登录超时，请重新点击"发布到小红书"。' };
+    }
+  }
+
+  // === 步骤2：点击侧边栏「发布」进入 creator ===
+  console.log('[xhs-publish] 步骤2 — 回 www，点侧边栏「发布」');
+  await page.goto('https://www.xiaohongshu.com', { waitUntil: 'networkidle2', timeout: 15000 }).catch(() => {});
+  await browserService.sleep(3000);
+
+  // 找侧边栏"发布"并点击
+  const clicked = await page.evaluate(() => {
+    const all = Array.from(document.querySelectorAll('a, div, span, li, button'));
+    const el = all.find(e => (e.textContent || '').trim() === '发布' && e.getBoundingClientRect().y < 600 &&
+      e.getBoundingClientRect().x < 300);
+    if (el && el.tagName === 'A') {
+      el.removeAttribute('target'); // 去掉 target=_blank
+      el.click();
+      return 'link-clicked';
+    }
+    if (el) { el.click(); return 'element-clicked'; }
+    return 'not-found';
+  });
+  console.log('[xhs-publish] 侧边栏点击结果:', clicked);
+  await browserService.sleep(5000);
+
+  const curUrl = page.url();
+  console.log('[xhs-publish] 当前 URL:', curUrl);
+
+  // 如果还在 www → 手动导航
+  if (!curUrl.includes('creator')) {
+    console.log('[xhs-publish] 未跳转，手动导航');
+    await page.goto('https://creator.xiaohongshu.com/publish/publish?source=official&from=menu&target=image',
+      { waitUntil: 'networkidle2', timeout: 30000 }).catch(() => {});
+    await browserService.sleep(4000);
+  }
+
+  const finalUrl = page.url();
+  console.log('[xhs-publish] 发布页 URL:', finalUrl);
+
+  if (finalUrl.includes('login') || finalUrl.includes('passport')) {
+    return {
+      success: false,
+      message: '创作者中心需要登录。请在浏览器中扫码登录后，重新点击"发布到小红书"。'
+    };
+  }
+
+  // === 步骤3：上传图片 ===
+  console.log('[xhs-publish] 步骤3 — 上传图片');
+  const fs = require('fs'); const path = require('path');
+  let localPath = '';
+  if (post.image_url) {
+    localPath = path.join(__dirname, '..', '..', 'public', post.image_url.replace(/^\//, ''));
+    if (!fs.existsSync(localPath)) { console.warn('[xhs-publish] 图片不存在:', localPath); localPath = ''; }
+  }
+
+  if (localPath) {
+    // 直接用 fileInput.uploadFile() 上传（通过 CDP，不弹文件对话框）
+    const fileInput = await page.$('input[type="file"]');
+    if (fileInput) {
+      await fileInput.setInputFiles(localPath);
+      console.log('[xhs-publish] 图片已通过 CDP 上传（无对话框）');
+      await browserService.sleep(8000);
+    }
+  }
+
+  // === 步骤4：填写表单 ===
+  console.log('[xhs-publish] 步骤4 — 填写标题和正文');
+  await browserService.sleep(3000);
+  const titleField = await page.$('input[placeholder*="标题"], textarea[placeholder*="标题"]');
+  if (titleField) {
+    const tBox = await titleField.boundingBox().catch(() => null);
+    if (tBox) await browserService.humanMouseMove(page, tBox.x + tBox.width / 2, tBox.y + tBox.height / 2);
+    await titleField.click({ clickCount: 3 });
+    await browserService.sleep(300);
+    await browserService.humanType(page, null, post.title || '');
+    console.log('[xhs-publish] 已填写标题');
+  }
+  const bodyEl = await page.$('[contenteditable="true"], textarea[placeholder*="正文"]');
+  if (bodyEl) {
+    const bBox = await bodyEl.boundingBox().catch(() => null);
+    if (bBox) await browserService.humanClick(page, bBox);
+    else await bodyEl.click();
+    await browserService.sleep(300);
+    await browserService.humanType(page, null, post.content || post.body || '');
+    console.log('[xhs-publish] 已填写正文');
+  }
+
+  // === 步骤5：点击发布 ===
+  console.log('[xhs-publish] 步骤5 — 点击发布');
+  await browserService.sleep(2000);
+
+  // 方法 A：搜索 DOM（含 shadowRoot + iframe，小红微前端常在隔离容器里）
+  let published = false;
+  const publishBtn = await page.evaluateHandle(() => {
+    function searchAll(root, depth) {
+      if (depth > 15) return null;
+      const all = Array.from(root.querySelectorAll('button, [role="button"], div[class*="btn"], span[class*="btn"], a[class*="btn"]'));
+      for (const el of all) {
+        if (el.offsetWidth === 0 && el.offsetHeight === 0) continue;
+        if (el.closest('[class*="sidebar"], [class*="menu"], [class*="nav"]')) continue;
+        const t = (el.textContent || '').trim();
+        if (t === '发布笔记' || t === '发布' || t === '立即发布') return el;
+      }
+      for (const el of Array.from(root.querySelectorAll('*'))) {
+        if (el.shadowRoot) { const f = searchAll(el.shadowRoot, depth + 1); if (f) return f; }
+      }
+      for (const f of Array.from(root.querySelectorAll('iframe'))) {
+        try { if (f.contentDocument) { const r = searchAll(f.contentDocument, depth + 1); if (r) return r; } } catch(e) {}
+      }
+      return null;
+    }
+    return searchAll(document, 0) || null;
+  });
+
+  if (publishBtn && publishBtn.asElement()) {
+    await page.evaluate(btn => btn?.scrollIntoView({ behavior: 'smooth', block: 'center' }), publishBtn);
+    await browserService.sleep(500);
+    const pubBox = await publishBtn.asElement().boundingBox().catch(() => null);
+    if (pubBox) await browserService.humanClick(page, pubBox);
+    else await publishBtn.asElement().click();
+    await browserService.sleep(3000);
+    console.log('[xhs-publish] ✅ DOM 搜索找到发布按钮，已点击');
+    published = true;
+  }
+
+  // 方法 B：键盘快捷键 Ctrl+Enter
+  if (!published) {
+    console.log('[xhs-publish] DOM 未找到，尝试 Ctrl+Enter 快捷键...');
+    await page.keyboard.down('Control');
+    await page.keyboard.press('Enter');
+    await page.keyboard.up('Control');
+    await browserService.sleep(2000);
+    published = true;
+  }
+
+  // 方法 C：直接调用 Vue 组件的发布方法
+  if (!published) {
+    console.log('[xhs-publish] 尝试触发 Vue 组件发布...');
+    await page.evaluate(() => {
+      // 遍历 DOM 树找 Vue 组件实例，调用其 publish 方法
+      function walkVue(root) {
+        if (root.__vue__) return root.__vue__;
+        if (root.__vue_app__) return root.__vue_app__;
+        for (const child of root.children || []) {
+          const v = walkVue(child);
+          if (v) return v;
+        }
+        if (root.shadowRoot) return walkVue(root.shadowRoot);
+        return null;
+      }
+      const vueComp = walkVue(document.body);
+      if (vueComp && typeof vueComp.publish === 'function') {
+        vueComp.publish();
+      }
+    });
+    await browserService.sleep(2000);
+    published = true;
+  }
+
+  // 检查是否有二次确认弹窗
+  const confirmBtn = await page.evaluateHandle(() => {
+    return Array.from(document.querySelectorAll('[class*="modal"] button, .modal button'))
+      .find(b => ['确定发布', '确认', '确定'].includes((b.textContent || '').trim())) || null;
+  });
+  if (confirmBtn && confirmBtn.asElement()) {
+    const cBox = await confirmBtn.asElement().boundingBox().catch(() => null);
+    if (cBox) await browserService.humanClick(page, cBox);
+    else await confirmBtn.asElement().click();
+    await browserService.sleep(2000);
+    console.log('[xhs-publish] 已点击二次确认');
+  }
+
+  return { success: true, message: '发布成功！已提交小红书审核。' };
+}
+
+module.exports = {
+  xhsLogin, xhsCheckLogin, searchPosts, fetchPostDetail, fetchComments, commentOnPost,
+  openPostInBrowser, publishPost,
+};

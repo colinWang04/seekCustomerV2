@@ -195,4 +195,25 @@ function getTask(taskId) {
   };
 }
 
-module.exports = { saveCredentials, submitTask, getTask, getQueueStatus };
+/**
+ * 获取最近一次成功生成的图片任务（type='image' && status='done'）。
+ * 优先返回最新的；若没有返回 null。
+ */
+function getLatestImage() {
+  let latest = null;
+  for (const [, task] of tasks) {
+    if (task.type === 'image' && task.status === 'done' && task.resultUrl) {
+      if (!latest || task.createdAt > latest.createdAt) latest = task;
+    }
+  }
+  if (!latest) return null;
+  return {
+    id: latest.id,
+    prompt: latest.prompt,
+    resultUrl: latest.resultUrl,
+    createdAt: latest.createdAt,
+    completedAt: latest.completedAt,
+  };
+}
+
+module.exports = { saveCredentials, submitTask, getTask, getQueueStatus, getLatestImage };

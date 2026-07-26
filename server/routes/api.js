@@ -31,6 +31,23 @@ router.get('/auth/status', (req, res) => {
   });
 });
 
+// 抖音退出登录
+router.post('/auth/logout', async (req, res) => {
+  try {
+    const existing = db.prepare('SELECT id FROM accounts LIMIT 1').get();
+    if (existing) {
+      db.prepare("UPDATE accounts SET cookies = '', status = 'offline', updated_at = datetime('now','localtime') WHERE id = ?").run(existing.id);
+      db.prepare("INSERT INTO operation_logs (type, target, content, status) VALUES (?,?,?,?)").run('logout', '抖音账号', '已退出登录', 'success');
+    }
+    // 关闭浏览器
+    const browserService = require('../services/browser');
+    await browserService.closeBrowser().catch(() => {});
+    res.json({ success: true, message: '抖音已退出登录' });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
 // 获取当前浏览器 URL
 router.get('/auth/url', async (req, res) => {
   try {
@@ -527,7 +544,7 @@ router.get('/comments', (req, res) => {
 
 const xhs = require('../services/xhsScraper');
 
-// 小红书登录
+// 小红书登录（始终打开浏览器，由前端 _xhsLoginInProgress 控制防重复）
 router.post('/xhs/login', async (req, res) => {
   try {
     const result = await xhs.xhsLogin();
@@ -537,10 +554,26 @@ router.post('/xhs/login', async (req, res) => {
   }
 });
 
-// 检查小红书登录状态
-router.get('/xhs/status', (req, res) => {
+// 检查小红书登录状态（同时检查 DB 记录和 cookie 是否真的有效）
+router.get('/xhs/status', async (req, res) => {
   const account = db.prepare("SELECT * FROM xhs_accounts WHERE status='online' ORDER BY updated_at DESC LIMIT 1").get();
-  res.json({ success: true, loggedIn: !!account, account: account || null });
+  let loggedIn = !!account;
+  if (account && account.cookies) {
+    try {
+      const c = JSON.parse(account.cookies);
+      // 扩展的登录 cookie 名称列表（与 xhsScraper 的 xhsCheckLogin 保持一致）
+      const loginCookieNames = [
+        'sid', 'sessionid', 'web_session', 'gal_session', 'galaxy_creator_session',
+        'xhs_id', 'x-login-id', 'xsecappid', 'access-token', 'loginToken',
+        'user_id', 'userId', 'userid', 'uid'
+      ];
+      loggedIn = Array.isArray(c) && c.length > 0 && c.some(k => {
+        const cn = (k.name || '').toLowerCase();
+        return loginCookieNames.some(name => cn === name.toLowerCase() || cn.includes(name.toLowerCase()));
+      });
+    } catch(e) { loggedIn = false; }
+  }
+  res.json({ success: true, loggedIn, account: loggedIn ? account : null });
 });
 
 // 捕获小红书浏览器登录态 — 仅在登录轮询时调用（会检查浏览器 cookies）
@@ -554,6 +587,29 @@ router.post('/xhs/capture-session', async (req, res) => {
     res.json({ success: true, loggedIn: false });
   } catch (e) {
     res.json({ success: true, loggedIn: false });
+  }
+});
+
+// 小红书退出登录
+router.post('/xhs/logout', async (req, res) => {
+  try {
+    const existing = db.prepare('SELECT id FROM xhs_accounts LIMIT 1').get();
+    if (existing) {
+      db.prepare("UPDATE xhs_accounts SET cookies = '', local_storage = '{}', last_url = '', fingerprint = NULL, status = 'offline', updated_at = datetime('now','localtime') WHERE id = ?").run(existing.id);
+      db.prepare("INSERT INTO operation_logs (type, target, content, status) VALUES (?,?,?,?)").run('logout', '小红书', '已退出登录', 'success');
+    }
+    // 清除活跃指纹
+    browserService.setActiveFingerprint(null);
+    // 清除 userDataDir（让下次登录从零开始）
+    const fs = require('fs'); const path = require('path');
+    const userDataDir = path.join(__dirname, '..', '..', 'data', 'chrome-user-data');
+    // 关闭浏览器
+    await browserService.closeBrowser().catch(() => {});
+    // 删除缓存的 profile
+    try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch(e) {}
+    res.json({ success: true, message: '小红书已退出登录' });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
   }
 });
 
@@ -613,6 +669,30 @@ router.get('/xhs/posts', (req, res) => {
   const total = db.prepare(countQuery).get(...params)?.total || 0;
   const data = db.prepare(query).all(...params, parseInt(pageSize), offset);
   res.json({ success: true, data, total, page: parseInt(page), pageSize: parseInt(pageSize) });
+});
+
+// 在 puppeteer 浏览器中打开小红书帖子（已有登录态，不会 404）
+router.get('/xhs/open-post/:id', async (req, res) => {
+  try {
+    const post = db.prepare('SELECT * FROM xhs_posts WHERE post_id = ?').get(req.params.id);
+    if (!post) return res.json({ success: false, message: '帖子不存在' });
+    // 构造带 xsec_token 的完整 URL（小红书需要此参数才能访问）
+    let url = post.post_url || `https://www.xiaohongshu.com/explore/${post.post_id}`;
+    if (post.xsec_token) {
+      url += (url.includes('?') ? '&' : '?') + 'xsec_token=' + encodeURIComponent(post.xsec_token) + '&xsec_source=pc_feed';
+    }
+    const xhs = require('../services/xhsScraper');
+    res.json({ success: true, message: '正在浏览器中打开', url });
+    // 等 HTTP 响应先返回，再在浏览器中导航
+    setTimeout(async () => {
+      try {
+        await xhs.openPostInBrowser(url);
+        console.log('[xhs] 帖子已在浏览器中打开');
+      } catch(e) { console.error('打开帖子失败:', e.message); }
+    }, 500);
+  } catch(e) {
+    res.json({ success: false, message: e.message });
+  }
 });
 
 // 小红书帖子详情（按ID）
@@ -771,6 +851,67 @@ router.get('/gen/queue', (req, res) => {
   res.json({ success: true, data: list });
 });
 
+// GET /api/gen/latest-image - 获取最近一张成功生成的图片（用于嵌入帖子）
+router.get('/gen/latest-image', (req, res) => {
+  const img = cloudGen.getLatestImage();
+  if (!img) return res.json({ success: true, data: null });
+  res.json({ success: true, data: img });
+});
+
+// POST /api/gen/download-image - 把远程图片下载到本地，返回本地可访问的 URL
+//   body: { url: 'https://...' } 或 { taskId: 'img_xxx' }
+router.post('/gen/download-image', async (req, res) => {
+  try {
+    let remoteUrl = req.body.url;
+    if (!remoteUrl && req.body.taskId) {
+      const t = cloudGen.getTask(req.body.taskId);
+      if (!t || !t.resultUrl) return res.status(400).json({ success: false, message: '找不到该任务的图片' });
+      remoteUrl = t.resultUrl;
+    }
+    if (!remoteUrl) return res.status(400).json({ success: false, message: '需要 url 或 taskId' });
+
+    const fs = require('fs');
+    const path = require('path');
+    const dir = path.join(__dirname, '..', '..', 'public', 'data', 'images');
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+
+    // 用时间戳生成唯一文件名
+    const ext = (remoteUrl.match(/\.(png|jpg|jpeg|webp|gif)(\?|$)/i) || [])[1] || 'png';
+    const filename = `post_${Date.now()}_${Math.random().toString(36).substring(2, 6)}.${ext}`;
+    const filepath = path.join(dir, filename);
+
+    // 用原生 https/http 下载
+    const mod = remoteUrl.startsWith('https') ? require('https') : require('http');
+    await new Promise((resolve, reject) => {
+      mod.get(remoteUrl, (r) => {
+        if (r.statusCode && r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) {
+          // 处理重定向
+          const redirectMod = r.headers.location.startsWith('https') ? require('https') : require('http');
+          redirectMod.get(r.headers.location, (r2) => {
+            const chunks = [];
+            r2.on('data', c => chunks.push(c));
+            r2.on('end', () => { fs.writeFileSync(filepath, Buffer.concat(chunks)); resolve(); });
+            r2.on('error', reject);
+          }).on('error', reject);
+        } else if (r.statusCode === 200) {
+          const chunks = [];
+          r.on('data', c => chunks.push(c));
+          r.on('end', () => { fs.writeFileSync(filepath, Buffer.concat(chunks)); resolve(); });
+          r.on('error', reject);
+        } else {
+          reject(new Error('HTTP ' + r.statusCode));
+        }
+      }).on('error', reject);
+    });
+
+    const localUrl = '/data/images/' + filename;
+    res.json({ success: true, data: { localUrl, path: filepath, remoteUrl } });
+  } catch (e) {
+    console.error('[download-image] 失败:', e.message);
+    res.status(500).json({ success: false, message: '下载图片失败: ' + e.message });
+  }
+});
+
 // ========================================
 // AI 生成帖子（小红书/抖音）
 // ========================================
@@ -854,9 +995,9 @@ router.post('/gen/post', async (req, res) => {
 
     // 保存到数据库
     const result = db.prepare(
-      `INSERT INTO generated_posts (keywords, prompt, title, content, hashtags, cover_desc, platform, status)
-       VALUES (?, ?, ?, ?, ?, ?, 'xiaohongshu', 'draft')`
-    ).run(keywords, keywords, title, content, JSON.stringify(hashtags), coverDesc);
+      `INSERT INTO generated_posts (keywords, prompt, title, content, hashtags, cover_desc, image_url, platform, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'xiaohongshu', 'draft')`
+    ).run(keywords, keywords, title, content, JSON.stringify(hashtags), coverDesc, req.body.imageUrl || null);
 
     const post = db.prepare('SELECT * FROM generated_posts WHERE id = ?').get(result.lastInsertRowid);
 
@@ -882,6 +1023,23 @@ router.get('/gen/posts', (req, res) => {
 router.delete('/gen/posts/:id', (req, res) => {
   db.prepare('DELETE FROM generated_posts WHERE id = ?').run(req.params.id);
   res.json({ success: true });
+});
+
+// POST /api/gen/publish/:id - 发布帖子到小红书
+router.post('/gen/publish/:id', async (req, res) => {
+  try {
+    const post = db.prepare('SELECT * FROM generated_posts WHERE id = ?').get(req.params.id);
+    if (!post) return res.status(404).json({ success: false, message: '帖子不存在' });
+
+    const xhs = require('../services/xhsScraper');
+    const result = await xhs.publishPost(post);
+    if (result.success) {
+      db.prepare("UPDATE generated_posts SET status='published', updated_at=datetime('now','localtime') WHERE id=?").run(post.id);
+    }
+    res.json({ success: result.success, message: result.message, url: result.url });
+  } catch (e) {
+    res.status(500).json({ success: false, message: '发布失败: ' + e.message });
+  }
 });
 
 // ========================================
