@@ -21,7 +21,10 @@ async function launchBrowser() {
       browserContext = null;
     }
   }
-  const userDataDir = path.join(__dirname, '..', '..', 'data', 'chrome-user-data');
+  // 与 puppeteerBrowser 共享 userDataDir，确保抓取用的登录态 cookies + localStorage
+  // 在评论等场景能复用。注意：同一 userDataDir 不能同时被两个 Chrome 实例占用，
+  // 所以 interactor.js 评论前后会主动关闭/释放 Puppeteer 进程。
+  const userDataDir = path.join(__dirname, '..', '..', 'data', 'chrome-user-data-puppeteer');
   // 确保 userDataDir 存在
   fs.mkdirSync(userDataDir, { recursive: true });
   browserContext = await chromium.launchPersistentContext(userDataDir, {
@@ -39,9 +42,71 @@ async function launchBrowser() {
 }
 
 /**
- * 获取或创建主页面
+ * 从数据库恢复 puppeteer_accounts 表中已保存的完整会话（cookies + localStorage）并注入 Playwright 页面。
+ * 抖音/小红书登录态部分存于 localStorage（origin 隔离），需先导航到对应 origin 才能写入。
+ * platformFilter 存在时只恢复该平台，避免先跳到其他平台（如小红书流程避免跳抖音）。
  */
-async function getMainPage() {
+async function restoreSession(page, platformFilter = null) {
+  try {
+    const sql = "SELECT * FROM puppeteer_accounts WHERE status='online' " +
+      (platformFilter ? "AND platform=? " : "") +
+      "ORDER BY updated_at DESC";
+    const accounts = platformFilter
+      ? db.prepare(sql).all(platformFilter)
+      : db.prepare(sql).all();
+    let injected = 0;
+    for (const acc of accounts) {
+      // 1) 注入 cookies
+      let cookies = [];
+      try { cookies = JSON.parse(acc.cookies || '[]'); } catch (e) {}
+      if (Array.isArray(cookies) && cookies.length > 0) {
+        try {
+          await page.context().addCookies(cookies.map(c => ({
+            name: c.name,
+            value: c.value || '',
+            domain: c.domain,
+            path: c.path || '/',
+            expires: typeof c.expires === 'number' ? c.expires : -1,
+            httpOnly: !!c.httpOnly,
+            secure: !!c.secure,
+            sameSite: ['Strict', 'Lax', 'None'].includes(c.sameSite) ? c.sameSite : 'Lax',
+          })));
+          injected += cookies.length;
+        } catch (e) {
+          console.warn(`[browser] 注入 cookies 失败 (${acc.platform}):`, e.message);
+        }
+      }
+      // 2) 注入 localStorage（按 origin）
+      let lsMap = {};
+      try { lsMap = JSON.parse(acc.local_storage || '{}'); } catch (e) {}
+      for (const [origin, kv] of Object.entries(lsMap || {})) {
+        if (!kv || typeof kv !== 'object' || Object.keys(kv).length === 0) continue;
+        try {
+          await page.goto(origin, { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
+          await sleep(400);
+          await page.evaluate((data) => {
+            for (const [k, v] of Object.entries(data)) {
+              try { localStorage.setItem(k, v); } catch (e) {}
+            }
+          }, kv).catch(() => {});
+          injected += Object.keys(kv).length;
+        } catch (e) { /* 忽略单个 origin 失败 */ }
+      }
+    }
+    if (injected > 0) console.log(`[browser] 已从数据库恢复 ${injected} 项会话数据 (cookies + localStorage)`);
+    await page.goto('about:blank').catch(() => {});
+    return injected;
+  } catch (e) {
+    try { await page.goto('about:blank').catch(() => {}); } catch (e2) {}
+    return 0;
+  }
+}
+
+/**
+ * 获取或创建主页面
+ * @param {string|null} platformFilter - 可选，只恢复指定平台会话（douyin / xiaohongshu）
+ */
+async function getMainPage(platformFilter = null) {
   await launchBrowser();
   if (currentPage && !currentPage.isClosed()) {
     return currentPage;
@@ -58,6 +123,8 @@ async function getMainPage() {
   }
   try {
     await currentPage.setViewportSize({ width: 1920, height: 1080 });
+    // 从数据库恢复已保存登录态（cookies + localStorage），使 Playwright 复用 Puppeteer/Playwright 存的会话
+    await restoreSession(currentPage, platformFilter);
     if (activeFingerprint) {
       await fingerprint.injectFingerprint(currentPage, activeFingerprint);
     }
@@ -75,6 +142,15 @@ async function closeBrowser() {
     currentPage = null;
     console.log('[browser] 浏览器已关闭');
   }
+}
+
+/**
+ * 重置浏览器会话（关闭旧上下文，下次 getMainPage 会新建）
+ * interactor.js 在每次评论/回复前调用，避免抖音反爬标记
+ */
+async function resetBrowser() {
+  await closeBrowser();
+  await sleep(300);
 }
 
 async function getCurrentUrl() {
@@ -113,10 +189,12 @@ async function humanType(page, target, text) {
     } else {
       el = target;
     }
-    await el.click({ delay: randomDelay(100, 300) });
+    // 先用 focus 聚焦（不用 click 避免被遮挡时 30s 超时），contenteditable/input/textarea 均可
+    try { await el.focus({ timeout: 3000 }); } catch (e) { try { await el.evaluate(e => e.focus()); } catch (e2) { /* ignore */ } }
     await sleep(randomDelay(300, 600));
+    // 用 page.keyboard 逐字输入（Playwright 的 ElementHandle 没有 .type，Puppeteer 才有）
     for (const char of text) {
-      await el.type(char, { delay: randomDelay(50, 150) });
+      await page.keyboard.type(char, { delay: randomDelay(50, 150) });
     }
   } else {
     for (const char of text) {
@@ -168,46 +246,47 @@ async function startLogin() {
     await page.evaluate(() => { try { localStorage.clear(); sessionStorage.clear(); } catch(e) {} });
     await page.context().clearCookies({ domain: 'douyin.com' });
   } catch(e) {}
-  await page.goto(config.douyin.baseUrl, { waitUntil: 'networkidle2', timeout: 60000 });
+  await page.goto(config.douyin.baseUrl, { waitUntil: 'networkidle', timeout: 60000 });
   await sleep(2000);
   return { url: page.url(), message: '请在浏览器中完成抖音扫码/账号登录' };
 }
 
-async function checkLogin() {
+async function checkLogin(userId = 1) {
   const page = await getMainPage();
   const cookies = await page.context().cookies();
   const sessionCookie = cookies.find(c => c.name.includes('sessionid') || c.name === 'passport_csrf_token');
   if (sessionCookie) {
     let nickname = '抖音用户';
     try { nickname = await page.evaluate(() => document.querySelector('.user-info .nickname, .user-name')?.textContent?.trim() || '抖音用户'); } catch(e) {}
-    const existing = db.prepare('SELECT id FROM accounts LIMIT 1').get();
+    const existing = db.prepare('SELECT id FROM accounts WHERE user_id = ? LIMIT 1').get(userId);
     if (existing) {
       db.prepare("UPDATE accounts SET nickname=?, cookies=?, status=?, updated_at=datetime('now','localtime') WHERE id=?").run(nickname, JSON.stringify(cookies), 'online', existing.id);
     } else {
-      db.prepare('INSERT INTO accounts (nickname, cookies, status) VALUES (?, ?, ?)').run(nickname, JSON.stringify(cookies), 'online');
+      db.prepare('INSERT INTO accounts (user_id, nickname, cookies, status) VALUES (?, ?, ?, ?)').run(userId, nickname, JSON.stringify(cookies), 'online');
     }
-    db.prepare('INSERT INTO operation_logs (type, target, content, status) VALUES (?, ?, ?, ?)').run('login', '抖音', `登录成功: ${nickname}`, 'success');
+    db.prepare('INSERT INTO operation_logs (user_id, type, target, content, status) VALUES (?, ?, ?, ?, ?)').run(userId, 'login', '抖音', `登录成功: ${nickname}`, 'success');
     return { loggedIn: true, nickname };
   }
   return { loggedIn: false };
 }
 
-async function restoreSession() {
-  const account = db.prepare('SELECT * FROM accounts WHERE status=? LIMIT 1').get('online');
+async function restoreSession(userId = 1) {
+  const account = db.prepare('SELECT * FROM accounts WHERE user_id=? AND status=? LIMIT 1').get(userId, 'online');
   if (!account) return false;
   const page = await getMainPage();
-  await page.goto(config.douyin.baseUrl, { waitUntil: 'networkidle2', timeout: 30000 });
+  await page.goto(config.douyin.baseUrl, { waitUntil: 'networkidle', timeout: 30000 });
   const cookies = JSON.parse(account.cookies);
   await page.context().addCookies(cookies);
-  await page.goto(config.douyin.baseUrl, { waitUntil: 'networkidle2', timeout: 30000 });
+  await page.goto(config.douyin.baseUrl, { waitUntil: 'networkidle', timeout: 30000 });
   await sleep(2000);
-  return (await checkLogin()).loggedIn;
+  return (await checkLogin(userId)).loggedIn;
 }
 
 module.exports = {
   launchBrowser,
   getMainPage,
   closeBrowser,
+  resetBrowser,
   getCurrentUrl,
   takeScreenshot,
   randomDelay,

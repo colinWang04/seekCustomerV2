@@ -53,9 +53,10 @@ function parseCommentsFromJson(rawText) {
  * 提取视频下的所有评论
  * @param {string} videoUrl - 视频链接
  * @param {string} videoId - 视频 ID
+ * @param {number} userId - 系统用户ID（数据隔离）
  * @returns {Array} 评论列表
  */
-async function fetchComments(videoUrl, videoId) {
+async function fetchComments(videoUrl, videoId, userId = 1) {
   const page = await browserService.getMainPage();
   let allComments = [];
 
@@ -81,7 +82,7 @@ async function fetchComments(videoUrl, videoId) {
     page.on('response', handler);
 
     // 导航到视频页面
-    await page.goto(videoUrl, { waitUntil: 'networkidle2', timeout: 60000 });
+    await page.goto(videoUrl, { waitUntil: 'networkidle', timeout: 60000 });
     await browserService.sleep(2000);
 
     // 滚动底部加载评论
@@ -129,32 +130,32 @@ async function fetchComments(videoUrl, videoId) {
       allComments = domComments;
     }
 
-    // 保存到数据库
+    // 保存到数据库（归属当前用户）
     if (allComments.length > 0) {
       const insertComment = db.prepare(`
-        INSERT OR IGNORE INTO video_comments (video_id, comment_id, author, author_id, avatar, content, like_count, reply_count)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT OR IGNORE INTO video_comments (user_id, video_id, comment_id, author, author_id, avatar, content, like_count, reply_count)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       let savedCount = 0;
       allComments.forEach(c => {
         try {
           const info = insertComment.run(
-            videoId, c.comment_id, c.author, c.author_id, c.avatar,
+            userId, videoId, c.comment_id, c.author, c.author_id, c.avatar,
             c.content, c.like_count, c.reply_count
           );
           if (info.changes > 0) savedCount++;
         } catch (e) { /* ignore duplicate */ }
       });
 
-      db.prepare('INSERT INTO operation_logs (type, target, content, status, message) VALUES (?, ?, ?, ?, ?)')
-        .run('fetch_comments', `视频: ${videoId}`, `提取到 ${savedCount} 条评论`, 'success',
+      db.prepare('INSERT INTO operation_logs (user_id, type, target, content, status, message) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(userId, 'fetch_comments', `视频: ${videoId}`, `提取到 ${savedCount} 条评论`, 'success',
           JSON.stringify({ videoId, count: savedCount }));
     }
 
   } catch (error) {
     console.log(`[commentScraper] 失败: ${error.message}`);
-    db.prepare('INSERT INTO operation_logs (type, target, content, status, message) VALUES (?, ?, ?, ?, ?)')
-      .run('fetch_comments', `视频: ${videoId}`, '提取评论失败', 'failed', error.message);
+    db.prepare('INSERT INTO operation_logs (user_id, type, target, content, status, message) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(userId, 'fetch_comments', `视频: ${videoId}`, '提取评论失败', 'failed', error.message);
   }
 
   return allComments;

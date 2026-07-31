@@ -20,6 +20,7 @@ db.exec(`
   -- 抖音账号
   CREATE TABLE IF NOT EXISTS accounts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER DEFAULT 1,      -- 所属用户
     nickname TEXT,
     avatar TEXT,
     cookies TEXT,
@@ -31,6 +32,7 @@ db.exec(`
   -- 搜索关键词
   CREATE TABLE IF NOT EXISTS keywords (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER DEFAULT 1,      -- 所属用户
     keyword TEXT NOT NULL,
     sort_type TEXT DEFAULT 'general',  -- general, video, hot, user
     status TEXT DEFAULT 'active',      -- active, paused
@@ -40,6 +42,7 @@ db.exec(`
   -- 抓取的视频
   CREATE TABLE IF NOT EXISTS videos (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER DEFAULT 1,      -- 所属用户
     keyword_id INTEGER,
     video_id TEXT UNIQUE,
     title TEXT,
@@ -61,6 +64,7 @@ db.exec(`
   -- 评论/回复模板
   CREATE TABLE IF NOT EXISTS templates (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER DEFAULT 1,      -- 所属用户
     type TEXT NOT NULL,           -- comment, reply
     name TEXT DEFAULT '',
     description TEXT DEFAULT '',
@@ -72,6 +76,7 @@ db.exec(`
   -- 自动任务定义
   CREATE TABLE IF NOT EXISTS tasks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER DEFAULT 1,      -- 所属用户
     name TEXT NOT NULL,
     type TEXT NOT NULL,           -- scrape, comment, reply, mixed
     keyword_ids TEXT,             -- JSON array
@@ -88,6 +93,7 @@ db.exec(`
   -- 任务执行记录
   CREATE TABLE IF NOT EXISTS task_executions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER DEFAULT 1,      -- 所属用户
     task_id INTEGER,
     status TEXT DEFAULT 'running',  -- running, completed, failed
     started_at DATETIME DEFAULT (datetime('now','localtime')),
@@ -99,6 +105,7 @@ db.exec(`
   -- 操作日志
   CREATE TABLE IF NOT EXISTS operation_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER DEFAULT 1,      -- 所属用户
     type TEXT NOT NULL,           -- login, scrape, comment, reply, task_run, fetch_comments
     target TEXT,                  -- 操作对象描述
     content TEXT,                 -- 操作详情
@@ -112,6 +119,7 @@ db.exec(`
   -- 视频评论
   CREATE TABLE IF NOT EXISTS video_comments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER DEFAULT 1,      -- 所属用户
     video_id TEXT NOT NULL,
     comment_id TEXT UNIQUE,
     author TEXT,
@@ -129,17 +137,62 @@ db.exec(`
 try { db.exec('ALTER TABLE videos ADD COLUMN collect_count INTEGER DEFAULT 0'); } catch(e) {}
 try { db.exec('ALTER TABLE xhs_posts ADD COLUMN xsec_token TEXT DEFAULT ""'); } catch(e) {}
 try { db.exec('ALTER TABLE generated_posts ADD COLUMN image_url TEXT'); } catch(e) {}
+try { db.exec('ALTER TABLE generated_posts ADD COLUMN published_url TEXT DEFAULT ""'); } catch(e) {}
+try { db.exec('ALTER TABLE generated_posts ADD COLUMN published_platform TEXT DEFAULT ""'); } catch(e) {}
 try { db.exec('ALTER TABLE xhs_accounts ADD COLUMN local_storage TEXT DEFAULT "{}"'); } catch(e) {}
 try { db.exec('ALTER TABLE xhs_accounts ADD COLUMN last_url TEXT DEFAULT ""'); } catch(e) {}
 try { db.exec('ALTER TABLE xhs_accounts ADD COLUMN fingerprint TEXT DEFAULT NULL'); } catch(e) {}
+
+// ========== 用户数据隔离迁移：为所有业务表添加 user_id 字段 ==========
+// 说明：现有数据默认归属 user_id=1（管理员），之后新建的数据归属各自用户
+{
+  const USER_DATA_TABLES = [
+    'accounts', 'keywords', 'videos', 'templates', 'tasks',
+    'task_executions', 'operation_logs', 'video_comments',
+    'xhs_accounts', 'xhs_posts', 'generated_posts', 'xhs_comments',
+    'merchants', 'wechat_accounts', 'wechat_requests', 'puppeteer_accounts',
+  ];
+  for (const t of USER_DATA_TABLES) {
+    try {
+      const cols = db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name);
+      if (!cols.includes('user_id')) {
+        db.exec(`ALTER TABLE ${t} ADD COLUMN user_id INTEGER DEFAULT 1`);
+        console.log(`[migration] ✅ ${t}.user_id 字段已添加`);
+      }
+    } catch(e) {
+      // 表可能不存在（新库），忽略
+      if (!/no such table/i.test(e.message)) {
+        console.error(`[migration] ${t} 添加 user_id 失败:`, e.message);
+      }
+    }
+  }
+}
+
+// 特殊处理 xhs_accounts：旧版的 user_id(TEXT) 实际是小红书平台用户ID，改名为 xhs_user_id
+try {
+  const xhsCols = db.prepare('PRAGMA table_info(xhs_accounts)').all();
+  const legacyXhsUserId = xhsCols.find(c => c.name === 'user_id' && c.type.toUpperCase() === 'TEXT');
+  if (legacyXhsUserId) {
+    db.exec('ALTER TABLE xhs_accounts RENAME COLUMN user_id TO xhs_user_id');
+    // 重命名后补上系统 user_id 字段
+    const newCols = db.prepare('PRAGMA table_info(xhs_accounts)').all().map(c => c.name);
+    if (!newCols.includes('user_id')) {
+      db.exec('ALTER TABLE xhs_accounts ADD COLUMN user_id INTEGER DEFAULT 1');
+    }
+    console.log('[migration] ✅ xhs_accounts.user_id(TEXT) 已重命名为 xhs_user_id，并添加系统 user_id');
+  }
+} catch(e) { console.error('[migration] xhs_accounts user_id 重命名失败:', e.message); }
+
+// 关键词唯一索引改为按用户隔离（在文件末尾去重迁移后统一创建）
 
 // ========== 小红书相关表 ==========
 db.exec(`
   -- 小红书账号
   CREATE TABLE IF NOT EXISTS xhs_accounts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER DEFAULT 1,      -- 所属用户
     nickname TEXT,
-    user_id TEXT,
+    xhs_user_id TEXT,
     avatar TEXT,
     cookies TEXT,
     status TEXT DEFAULT 'offline',
@@ -150,6 +203,7 @@ db.exec(`
   -- 小红书帖子
   CREATE TABLE IF NOT EXISTS xhs_posts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER DEFAULT 1,      -- 所属用户
     post_id TEXT UNIQUE,
     keyword TEXT,
     title TEXT,
@@ -173,6 +227,7 @@ db.exec(`
   -- 生成的小红书帖子（AI创作）
   CREATE TABLE IF NOT EXISTS generated_posts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER DEFAULT 1,      -- 所属用户
     keywords TEXT,
     prompt TEXT,
     title TEXT,
@@ -189,6 +244,7 @@ db.exec(`
   -- 小红书评论
   CREATE TABLE IF NOT EXISTS xhs_comments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER DEFAULT 1,      -- 所属用户
     post_id TEXT NOT NULL,
     comment_id TEXT UNIQUE,
     author TEXT,
@@ -199,12 +255,26 @@ db.exec(`
     created_at DATETIME DEFAULT (datetime('now','localtime')),
     FOREIGN KEY (post_id) REFERENCES xhs_posts(post_id) ON DELETE CASCADE
   );
+
+  -- 创作中心任务队列（持久化，刷新/重启后任务仍在）
+  CREATE TABLE IF NOT EXISTS gen_tasks (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER DEFAULT 1,          -- 所属用户
+    type TEXT NOT NULL,                 -- image / video
+    prompt TEXT,
+    status TEXT DEFAULT 'pending',      -- pending / running / done / failed
+    result_url TEXT,
+    error TEXT,
+    created_at INTEGER,
+    completed_at INTEGER
+  );
 `);
 
 // ========== 地图商户相关表 ==========
 db.exec(`
   CREATE TABLE IF NOT EXISTS merchants (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER DEFAULT 1,      -- 所属用户
     source TEXT NOT NULL,           -- baidu, amap
     keyword TEXT,
     city TEXT,
@@ -235,6 +305,7 @@ try { db.exec('ALTER TABLE merchants ADD COLUMN wechat_checked_at DATETIME'); } 
 db.exec(`
   CREATE TABLE IF NOT EXISTS wechat_accounts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER DEFAULT 1,      -- 所属用户
     nickname TEXT,
     avatar TEXT,
     status TEXT DEFAULT 'offline',
@@ -249,6 +320,7 @@ db.exec(`
 db.exec(`
   CREATE TABLE IF NOT EXISTS wechat_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER DEFAULT 1,      -- 所属用户
     merchant_id INTEGER NOT NULL,
     account_id INTEGER,
     phone TEXT,
@@ -326,7 +398,37 @@ db.exec(`
     created_at DATETIME DEFAULT (datetime('now','localtime')),
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
   );
+
+  -- 用户 ⇄ SAU 多媒体账号 关联表
+  CREATE TABLE IF NOT EXISTS user_sau_accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    sau_account_id INTEGER NOT NULL,
+    platform TEXT DEFAULT '',
+    created_at DATETIME DEFAULT (datetime('now','localtime')),
+    UNIQUE(user_id, sau_account_id),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
 `);
+
+// ========== Puppeteer 账号（独立浏览器登录） ==========
+db.exec(`
+  CREATE TABLE IF NOT EXISTS puppeteer_accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER DEFAULT 1,        -- 所属用户
+    platform TEXT NOT NULL,           -- 'douyin', 'xiaohongshu'
+    nickname TEXT,
+    avatar TEXT,
+    cookies TEXT,
+    local_storage TEXT DEFAULT '{}',  -- 按 origin 保存的 localStorage 会话数据
+    status TEXT DEFAULT 'offline',    -- offline, online, expired
+    created_at DATETIME DEFAULT (datetime('now','localtime')),
+    updated_at DATETIME DEFAULT (datetime('now','localtime'))
+  );
+`);
+
+// 兼容迁移：已有库补 local_storage 字段
+try { db.exec('ALTER TABLE puppeteer_accounts ADD COLUMN local_storage TEXT DEFAULT "{}"'); } catch(e) {}
 
 // 插入默认管理员（密码: admin123）
 const defaultUser = db.prepare('SELECT id FROM users WHERE username = ?').get('admin');
@@ -374,12 +476,14 @@ try {
   }
 } catch(e) { console.error('[migration] 关键词去重失败:', e.message); }
 
-// ========== 迁移：给 keywords.keyword 加 UNIQUE 约束 ==========
+// ========== 迁移：keywords 唯一索引（按用户隔离）
+// 注意：必须在去重迁移之后创建，否则旧库中的重复关键词会导致唯一索引创建失败
 try {
-  // SQLite 不支持直接 ALTER TABLE ADD CONSTRAINT，需要重建表
-  // 先在现有表上建立 UNIQUE 索引（推荐做法，比重建表更安全）
-  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_keywords_unique ON keywords(keyword)');
-  console.log('[migration] ✅ keywords 唯一索引已建立');
-} catch(e) { console.error('[migration] 建立唯一索引失败:', e.message); }
+  // 先删除可能存在的全局唯一索引，再建立按用户隔离的联合唯一索引
+  db.exec('DROP INDEX IF EXISTS idx_keywords_unique');
+  db.exec('DROP INDEX IF EXISTS idx_keywords_user_keyword');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_keywords_user_keyword ON keywords(user_id, keyword)');
+  console.log('[migration] ✅ keywords 按用户唯一索引已建立 (user_id, keyword)');
+} catch(e) { console.error('[migration] 建立 keywords 用户唯一索引失败:', e.message); }
 
 module.exports = db;

@@ -63,24 +63,28 @@ function parseNDJson(text) {
  */
 function extractPostsFromSearch(json) {
   const posts = [];
-  // 调试：打印实际 JSON 结构
-  console.log(`[xhs] JSON keys: ${Object.keys(json).join(', ')}`);
-  console.log(`[xhs] code=${json.code}, success=${json.success}`);
-  if (json.data) console.log(`[xhs] data keys: ${Object.keys(json.data).join(', ')}`);
-    if (json.data?.items) {
-      console.log(`[xhs] items 数量: ${json.data.items.length}, 第一个 keys: ${Object.keys(json.data.items[0] || {}).join(', ')}`);
-      const firstCard = json.data.items[0]?.note_card || {};
-      console.log(`[xhs] note_card keys: ${Object.keys(firstCard).join(', ')}`);
-      if (firstCard.interact_info) console.log(`[xhs] interact_info: ${JSON.stringify(firstCard.interact_info).substring(0, 200)}`);
-      if (firstCard.image_list) {
-        console.log(`[xhs] image_list 数量: ${firstCard.image_list.length}`);
-        console.log(`[xhs] 第一个图片对象keys: ${Object.keys(firstCard.image_list[0] || {}).join(', ')}`);
-        console.log(`[xhs] 第一个图片: ${JSON.stringify(firstCard.image_list[0]).substring(0, 200)}`);
-      }
-      if (firstCard.user) console.log(`[xhs] user: ${JSON.stringify(firstCard.user).substring(0, 200)}`);
-    }
 
-  const items = json.data?.items || json.data?.notes || json.items || json.notes || [];
+  // 兼容多种响应结构：
+  // 1) data.items / data.notes（标准结构，item 含 note_card）
+  // 2) data.result（搜索接口常见，可能是数组，或含 items/notes/data）
+  // 3) json.items / json.notes（顶层数组）
+  let items = json.data?.items || json.data?.notes || json.items || json.notes || [];
+  if (!Array.isArray(items) || items.length === 0) {
+    const result = json.data?.result;
+    if (Array.isArray(result)) {
+      items = result;
+    } else if (result && typeof result === 'object') {
+      items = result.items || result.notes || result.data || [];
+    }
+  }
+  if (!Array.isArray(items)) items = [];
+
+  // 仅在有结果时打印关键信息，避免刷屏
+  if (items.length > 0) {
+    const firstCard = items[0]?.note_card || items[0] || {};
+    console.log(`[xhs] 解析到 ${items.length} 条, 首条 keys: ${Object.keys(firstCard).join(', ')}`);
+  }
+
   items.forEach(item => {
     const note = item.note_card || item;
     const id = note.note_id || item.id || '';
@@ -142,6 +146,11 @@ function extractPostDetail(json) {
       url = img;
     } else if (img.url) {
       url = img.url;
+    } else if (img.url_default) {
+      // feed API 的图片原图字段
+      url = img.url_default;
+    } else if (img.url_pre) {
+      url = img.url_pre;
     } else if (img.info_list && img.info_list.length > 0) {
       // 优先取最大尺寸原图，跳过预览图
       const candidates = img.info_list
@@ -210,11 +219,11 @@ function extractComments(json) {
  */
 async function xhsLogin() {
   console.log('[xhs] 开始登录流程...');
-  const page = await browserService.getMainPage();
+  const page = await browserService.getMainPage('xiaohongshu');
 
   // 直接打开首页 — 不清理 cookies（让 userDataDir 像真浏览器一样自然保留登录态）
   try {
-    await page.goto('https://www.xiaohongshu.com', { waitUntil: 'networkidle2', timeout: 20000 }).catch(() => {});
+    await page.goto('https://www.xiaohongshu.com', { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => {});
   } catch(e) {}
   await browserService.sleep(3000);
 
@@ -255,7 +264,7 @@ async function xhsLogin() {
   // 未登录（或 zombie 已清除）→ 打开登录页
   console.log('[xhs] 导航到登录页');
   try {
-    await page.goto(config.xiaohongshu.loginUrl, { waitUntil: 'networkidle2', timeout: 30000 });
+    await page.goto(config.xiaohongshu.loginUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
   } catch(e) {
     try { await page.goto(config.xiaohongshu.loginUrl, { waitUntil: 'domcontentloaded', timeout: 15000 }); } catch(e2) {}
   }
@@ -313,7 +322,7 @@ async function captureAndSaveSession(page) {
  * 检查小红书登录状态
  */
 async function xhsCheckLogin() {
-  const page = await browserService.getMainPage();
+  const page = await browserService.getMainPage('xiaohongshu');
   const cookies = await page.context().cookies();
   // a1 是设备指纹，不算登录凭证
   const hasSession = cookies.some(c =>
@@ -330,16 +339,24 @@ async function xhsCheckLogin() {
 
 /**
  * 按关键词搜索小红书帖子
+ * @param {string} keyword - 关键词
+ * @param {number} maxResults - 最多结果数
+ * @param {number} userId - 系统用户ID（数据隔离）
  */
-async function searchPosts(keyword, maxResults = 20) {
-  const page = await browserService.getMainPage();
+async function searchPosts(keyword, maxResults = 20, userId = 1) {
+  // 与抖音 scraper 一致：先关闭 Puppeteer 释放共享 userDataDir lockfile，再启动 Playwright
+  try { await require('./puppeteerBrowser').closeBrowser(); } catch (e) { /* ignore */ }
+  await browserService.resetBrowser();
+  await browserService.sleep(500);
+  // 只恢复小红书会话（避免 restoreSession 先导航到抖音，且保证 Playwright 有小红书登录态）
+  const page = await browserService.getMainPage('xiaohongshu');
   const allPosts = [];
 
   const searchUrl = `${config.xiaohongshu.searchUrl}${encodeURIComponent(keyword)}`;
   console.log(`[xhs] 搜索关键词: ${keyword}`);
 
   // 注入脚本拦截 fetch + XHR，在页面 JS 之前捕获 API 响应
-  await page.evaluateOnNewDocument(() => {
+  await page.addInitScript(() => {
     window.__xhs_api_data = [];
 
     // 拦截 fetch
@@ -374,11 +391,44 @@ async function searchPosts(keyword, maxResults = 20) {
     };
   });
 
-  await page.goto(searchUrl, { waitUntil: 'networkidle2', timeout: 60000 });
-  await browserService.sleep(2000);
+  // 用 commit 立即返回（不等待资源），避免动态富内容页面 DOMContentLoaded/networkidle 超时；
+  // goto 失败也容错，靠后续 sleep + API 捕获 + DOM 提取继续
+  await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
+  await browserService.sleep(4000);
+  // 若导航后 URL 不是小红书（可能被风控重定向到空页），尝试重新加载一次
+  try {
+    const cur = page.url();
+    if (!/xiaohongshu\.com/i.test(cur)) {
+      await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
+      await browserService.sleep(3000);
+    }
+  } catch (e) { /* ignore */ }
 
-  // 从页面读取捕获的 API 数据
-  const captured = await page.evaluate(() => window.__xhs_api_data || []);
+  // 登录态前置检查：未登录时小红书搜索接口常被拦截（guest/验证），提示先登录
+  let hasSession = false;
+  try {
+    if (page && !page.isClosed()) {
+      const cookies = await page.context().cookies([
+        'https://www.xiaohongshu.com',
+        'https://www.xhscdn.com',
+      ]);
+      hasSession = cookies.some(c =>
+        (c.name === 'a1' || c.name === 'web_session' || c.name === 'webId' ||
+          c.name === 'customer-sso-sid' || c.name === 'access-token') && c.value
+      );
+    }
+  } catch (e) { /* ignore */ }
+  if (!hasSession) {
+    console.log(`[xhs] ⚠️ 未检测到小红书登录态，搜索可能被拦截，仍尝试提取（建议先在「小红书账号管理」登录）`);
+  }
+
+  // 从页面读取捕获的 API 数据（页面可能被风控关闭/重定向，加保护）
+  let captured = [];
+  try {
+    if (page && !page.isClosed()) captured = await page.evaluate(() => window.__xhs_api_data || []);
+  } catch (e) {
+    console.log(`[xhs] 读取捕获数据失败(可能页面被关闭): ${e.message}`);
+  }
   for (const item of captured) {
     const jsons = parseNDJson(item.data);
     for (const json of jsons) {
@@ -500,10 +550,12 @@ async function searchPosts(keyword, maxResults = 20) {
 
   console.log(`[xhs] 开始保存到数据库...`);
   const insertPost = db.prepare(`
-    INSERT INTO xhs_posts (post_id, keyword, title, desc, author, author_id, avatar,
+    INSERT INTO xhs_posts (user_id, post_id, keyword, title, desc, author, author_id, avatar,
       like_count, collect_count, comment_count, share_count, follower_count, xsec_token, images, video_url, post_url, tags)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(post_id) DO UPDATE SET
+      user_id=EXCLUDED.user_id,
+      keyword=COALESCE(NULLIF(EXCLUDED.keyword,''), keyword),
       title=COALESCE(NULLIF(EXCLUDED.title,''), title),
       desc=COALESCE(NULLIF(EXCLUDED.desc,''), desc),
       author=COALESCE(NULLIF(EXCLUDED.author,''), author),
@@ -521,7 +573,7 @@ async function searchPosts(keyword, maxResults = 20) {
     const p = toSave[i];
     console.log(`[xhs] 保存 #${i}: post_id=${p.post_id}, author=${p.author}, like=${p.like_count}`);
     try {
-      const info = insertPost.run(p.post_id, keyword, p.title, p.desc, p.author, p.author_id, p.avatar,
+      const info = insertPost.run(userId, p.post_id, keyword, p.title, p.desc, p.author, p.author_id, p.avatar,
         p.like_count, p.collect_count, p.comment_count, p.share_count, p.follower_count,
         p.xsec_token || '', p.images, p.video_url, p.post_url, p.tags);
       if (info.changes > 0) saved++;
@@ -529,8 +581,8 @@ async function searchPosts(keyword, maxResults = 20) {
   }
   console.log(`[xhs] 保存完成: ${saved} 条`);
 
-  db.prepare('INSERT INTO operation_logs (type, target, content, status, message) VALUES (?, ?, ?, ?, ?)')
-    .run('scrape', `小红书: ${keyword}`, `保存 ${saved} 条帖子`, 'success', JSON.stringify({ keyword, count: saved }));
+  db.prepare('INSERT INTO operation_logs (user_id, type, target, content, status, message) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(userId, 'scrape', `小红书: ${keyword}`, `保存 ${saved} 条帖子`, 'success', JSON.stringify({ keyword, count: saved }));
   console.log(`[xhs] 日志写入完成`);
 
   return allPosts.slice(0, maxResults);
@@ -541,7 +593,11 @@ async function searchPosts(keyword, maxResults = 20) {
  * 在浏览器中通过 fetch 直接调用小红书 API 获取
  */
 async function fetchPostDetail(postId) {
-  const page = await browserService.getMainPage();
+  // 与 searchPosts 一致：先关闭 Puppeteer 释放共享 userDataDir，再启动 Playwright
+  try { await require('./puppeteerBrowser').closeBrowser(); } catch (e) { /* ignore */ }
+  await browserService.resetBrowser();
+  await browserService.sleep(500);
+  const page = await browserService.getMainPage('xiaohongshu');
   const existing = db.prepare('SELECT xsec_token FROM xhs_posts WHERE post_id = ?').get(postId);
   const xsecToken = existing?.xsec_token || '';
   const postUrl = xsecToken
@@ -549,12 +605,16 @@ async function fetchPostDetail(postId) {
     : `https://www.xiaohongshu.com/explore/${postId}`;
 
   // 注入拦截器（同时拦截 fetch 和 XHR，记录所有 API 调用）
-  await page.evaluateOnNewDocument(() => {
+  await page.addInitScript(() => {
     window.__xhs_api_log = [];
 
     const logApi = (url, data) => {
       window.__xhs_api_log.push({ url: url.substring(0, 120), dataLen: (data || '').length, time: Date.now() });
-      if (url.includes('/api/sns/web/v1/feed') || url.includes('/api/sns/web/v2/feed')) window.__xhs_api_log.feed = data;
+      // feed：覆盖旧版 v1/v2/feed 和新版 note/feed / note/detail
+      if (url.includes('/api/sns/web/v1/feed') || url.includes('/api/sns/web/v2/feed') ||
+          url.includes('/note/feed') || url.includes('/note/detail') || url.includes('note_feed')) {
+        window.__xhs_api_log.feed = data;
+      }
       if (url.includes('/api/sns/web/v1/comment/page') || url.includes('/api/sns/web/v2/comment/page')) window.__xhs_api_log.comments = data;
     };
 
@@ -581,8 +641,19 @@ async function fetchPostDetail(postId) {
   });
 
   // 导航到详情页
-  await page.goto(postUrl, { waitUntil: 'networkidle2', timeout: 60000 }).catch(() => {});
-  await browserService.sleep(4000);
+  await page.goto(postUrl, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
+  await browserService.sleep(3000);
+
+  // 滚动加载：触发 feed 图片 + 评论接口（评论通常要滚动到底部才加载）
+  try {
+    for (let i = 0; i < 5; i++) {
+      await page.evaluate(() => window.scrollBy(0, window.innerHeight * 0.6)).catch(() => {});
+      await browserService.sleep(700);
+    }
+    // 滚到底部
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)).catch(() => {});
+    await browserService.sleep(2500);
+  } catch (e) { /* 页面关闭时忽略 */ }
 
   // 读取捕获的数据
   const captured = await page.evaluate(() => {
@@ -610,10 +681,30 @@ async function fetchPostDetail(postId) {
     }
     console.log(`[xhs] feed 捕获到:`, detailData ? `ok, desc=${(detailData.desc||'').length}字` : '未解析出数据');
   } else {
-    console.log(`[xhs] feed 未捕获，尝试DOM提取`);
+    console.log(`[xhs] feed 未捕获，尝试主动 fetch feed API`);
   }
 
-  // 如果没有 feed 数据，从 DOM 提取
+  // feed 拦截未命中时，主动请求 feed API（edith 域名，page.context().request 无 CORS）
+  if (!detailData) {
+    try {
+      const feedResp = await page.context().request.fetch(
+        `https://edith.xiaohongshu.com/api/sns/web/v1/feed?source=note_pc&note_id=${postId}&image_formats=jpg,webp,avif,heic`,
+        { headers: { 'Referer': `https://www.xiaohongshu.com/explore/${postId}` } }
+      );
+      if (feedResp.ok()) {
+        const feedJson = await feedResp.json();
+        const posts = extractPostDetail(feedJson);
+        if (posts.length > 0) {
+          detailData = posts[0];
+          console.log(`[xhs] 主动 fetch feed 成功: desc=${(detailData.desc||'').length}字, images=${(detailData.images||[]).length}`);
+        }
+      }
+    } catch (e) {
+      console.log(`[xhs] 主动 fetch feed 失败: ${e.message}`);
+    }
+  }
+
+  // 如果仍没有 feed 数据，从 DOM 提取
   if (!detailData) {
     const domData = await page.evaluate((pid) => {
       // 方式A: 从 script 中找 note 数据
@@ -635,9 +726,18 @@ async function fetchPostDetail(postId) {
       const desc = lines.sort((a, b) => b.length - a.length).slice(0, 5).join('\n\n');
 
       // 方式C: 提取图片
-      const imgs = [...new Set(Array.from(document.querySelectorAll('img'))
-        .filter(i => (i.naturalWidth || i.width) > 100 && (i.naturalHeight || i.height) > 100 && !i.src.includes('avatar') && !i.src.includes('qr'))
-        .map(i => i.src))].slice(0, 20);
+      // 优先取帖子内容区域（.swiper-wrapper / note-content / 大图）的图片
+      const isJunkImg = (src) => {
+        if (!src) return true;
+        if (/avatar|qr_?code|logo|icon|emoji|bg_|sprite|\.svg/i.test(src)) return true;
+        if (src.includes('avatar') || src.includes('sns-avatar')) return true;
+        return false;
+      };
+      const imgs = [...new Set(
+        Array.from(document.querySelectorAll('.swiper-wrapper img, [class*="note-content"] img, [class*="slide"] img, [class*="image-wrapper"] img, .carousel img, img'))
+          .filter(i => (i.naturalWidth || i.width || 0) > 100 && (i.naturalHeight || i.height || 0) > 100 && !isJunkImg(i.src))
+          .map(i => i.src)
+      )].slice(0, 20);
 
       return { desc, images: JSON.stringify(imgs), title: (document.title || '').replace(' - 小红书', '') };
     }, postId);
@@ -680,12 +780,16 @@ async function fetchPostDetail(postId) {
       let cursor = json.data?.cursor || '';
       let totalFetched = list.length;
       while (cursor && totalFetched < 100) {
-        const nextPage = await page.evaluate(async (pid, c) => {
-          try {
-            const r = await fetch(`https://edith.xiaohongshu.com/api/sns/web/v2/comment/page?note_id=${pid}&cursor=${c}&top_comment_id=&image_formats=jpg,webp,avif`, { credentials: 'include', headers: { 'Referer': `https://www.xiaohongshu.com/explore/${pid}` } });
-            return await r.json();
-          } catch(e) { return { error: e.message }; }
-        }, postId, cursor);
+        // 用 Playwright APIRequestContext 发起请求（浏览器级、自动带 cookies、无 CORS）
+        let nextPage = { error: 'init' };
+        try {
+          const resp = await page.context().request.fetch(
+            `https://edith.xiaohongshu.com/api/sns/web/v2/comment/page?note_id=${postId}&cursor=${encodeURIComponent(cursor)}&top_comment_id=&image_formats=jpg,webp,avif`,
+            { headers: { 'Referer': `https://www.xiaohongshu.com/explore/${postId}` } }
+          );
+          if (resp.ok()) nextPage = await resp.json();
+          else nextPage = { error: `HTTP ${resp.status()}` };
+        } catch (e) { nextPage = { error: e.message }; }
         if (nextPage.error || !nextPage.data?.comments) break;
         const nextList = nextPage.data.comments;
         nextList.forEach(c => {
@@ -711,12 +815,15 @@ async function fetchPostDetail(postId) {
     // 批量获取更多子评论
     const needMoreSub = allComments._needMoreSub || [];
     for (const topId of needMoreSub.slice(0, 10)) {
-      const subPage = await page.evaluate(async (pid, topId) => {
-        try {
-          const r = await fetch(`https://edith.xiaohongshu.com/api/sns/web/v2/comment/page?note_id=${pid}&cursor=&top_comment_id=${topId}&image_formats=jpg,webp,avif`, { credentials: 'include', headers: { 'Referer': `https://www.xiaohongshu.com/explore/${pid}` } });
-          return await r.json();
-        } catch(e) { return { error: e.message }; }
-      }, postId, topId);
+      let subPage = { error: 'init' };
+      try {
+        const resp = await page.context().request.fetch(
+          `https://edith.xiaohongshu.com/api/sns/web/v2/comment/page?note_id=${postId}&cursor=&top_comment_id=${topId}&image_formats=jpg,webp,avif`,
+          { headers: { 'Referer': `https://www.xiaohongshu.com/explore/${postId}` } }
+        );
+        if (resp.ok()) subPage = await resp.json();
+        else subPage = { error: `HTTP ${resp.status()}` };
+      } catch (e) { subPage = { error: e.message }; }
       if (subPage.data?.comments) {
         subPage.data.comments.forEach(sub => {
           const subUser = sub.user_info || sub.user || {};
@@ -746,12 +853,16 @@ async function fetchPostDetail(postId) {
  * 提取帖子评论
  */
 async function fetchComments(postId) {
-  const page = await browserService.getMainPage();
+  // 与 searchPosts 一致：先关闭 Puppeteer 释放共享 userDataDir，再启动 Playwright
+  try { await require('./puppeteerBrowser').closeBrowser(); } catch (e) { /* ignore */ }
+  await browserService.resetBrowser();
+  await browserService.sleep(500);
+  const page = await browserService.getMainPage('xiaohongshu');
   const postUrl = `https://www.xiaohongshu.com/explore/${postId}`;
   const allComments = [];
 
   // 注入拦截
-  await page.evaluateOnNewDocument(() => {
+  await page.addInitScript(() => {
     window.__xhs_comments = [];
     const origFetch = window.fetch;
     window.fetch = function(...args) {
@@ -767,7 +878,7 @@ async function fetchComments(postId) {
     };
   });
 
-  await page.goto(postUrl, { waitUntil: 'networkidle2', timeout: 60000 });
+  await page.goto(postUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await browserService.sleep(2000);
 
   // 滚动加载评论
@@ -822,73 +933,143 @@ async function fetchComments(postId) {
 }
 
 /**
- * 模拟评论小红书帖子
+ * 模拟评论小红书帖子（Playwright 方案，与抖音 interactor 对齐）
+ * 流程：检查登录态 → 打开帖子 → 点击评论占位/输入框 → 模拟逐字输入 → 提交 → 验证
+ * @param {string} postId - 帖子ID
+ * @param {string} content - 评论内容
+ * @param {number} userId - 系统用户ID（数据隔离）
  */
-async function commentOnPost(postId, content) {
-  const page = await browserService.getMainPage();
-  const existing = db.prepare('SELECT xsec_token FROM xhs_posts WHERE post_id = ?').get(postId);
-  const xsecToken = existing?.xsec_token || '';
-  const postUrl = xsecToken
-    ? `https://www.xiaohongshu.com/explore/${postId}?xsec_token=${xsecToken}`
-    : `https://www.xiaohongshu.com/explore/${postId}`;
+async function commentOnPost(postId, content, userId = 1) {
+  let result = { success: false, message: '' };
+  let page = null;
 
   try {
-    await page.goto(postUrl, { waitUntil: 'networkidle2', timeout: 60000 });
-    await browserService.sleep(3000);
+    // 与抖音评论一致：先关闭 Puppeteer 释放共享 userDataDir，再启动 Playwright
+    const puppeteerBrowser = require('./puppeteerBrowser');
+    try { await puppeteerBrowser.closeBrowser(); } catch (e) { /* ignore */ }
+    await browserService.resetBrowser();
+    await browserService.sleep(500);
+    page = await browserService.getMainPage('xiaohongshu');
 
-    // 滚动到页面底部评论区
-    await page.evaluate(() => { window.scrollTo(0, document.body.scrollHeight); });
-    await browserService.sleep(2000);
+    const existing = db.prepare('SELECT xsec_token FROM xhs_posts WHERE post_id = ?').get(postId);
+    const xsecToken = existing?.xsec_token || '';
+    const postUrl = xsecToken
+      ? `https://www.xiaohongshu.com/explore/${postId}?xsec_token=${xsecToken}`
+      : `https://www.xiaohongshu.com/explore/${postId}`;
 
-    // 尝试点击底部评论输入区域激活输入框
-    const activated = await page.evaluate(() => {
-      // 找所有包含"评论"、"说点什么"等提示的可见元素
-      const candidates = document.querySelectorAll('span, div, p, [class*="input"], [class*="comment"], [placeholder]');
-      for (const el of candidates) {
-        const text = el.textContent?.trim() || '';
-        const ph = el.getAttribute('placeholder') || '';
-        if ((text.includes('评论') || text.includes('说点什么') || text.includes('写评论') || ph.includes('评论')) && el.offsetParent !== null) {
-          const rect = el.getBoundingClientRect();
-          // 确保元素在可视区域底部
-          if (rect.top > window.innerHeight * 0.3) {
-            el.click();
-            return { x: rect.left + 20, y: rect.top + 10 };
-          }
-        }
-      }
-      // 如果没找到，点击页面底部中央
-      const vh = window.innerHeight;
-      return { x: window.innerWidth / 2, y: vh - 60 };
-    });
-
-    if (activated) {
-      await page.mouse.click(activated.x, activated.y, { delay: 300 });
-      await browserService.sleep(1500);
+    // ===== 前置检查：必须已登录小红书（否则无法评论）=====
+    const cookies = await page.context().cookies([
+      'https://www.xiaohongshu.com',
+      'https://www.xhscdn.com',
+    ]);
+    const hasSession = cookies.some(c =>
+      (c.name === 'web_session' || c.name === 'webId' || c.name === 'a1' ||
+        c.name === 'customer-sso-sid' || c.name === 'access-token') && c.value
+    );
+    if (!hasSession) {
+      result.message = '未检测到小红书登录态，请先在「小红书账号管理」页面完成登录';
+      db.prepare('INSERT INTO operation_logs (user_id, type, target, content, status, message) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(userId, 'comment', `小红书: ${postId}`, '评论失败', 'failed', result.message);
+      return result;
     }
 
-    // 查找输入框（激活后可能出现）
+    await page.goto(postUrl, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
+    try { await page.waitForNetworkIdle({ idleTime: 800, timeout: 15000 }); } catch(e) {}
+    await browserService.sleep(3000);
+
+    // 滚动到底部，确保评论输入框在视口内（小红书评论输入框在浮层最底部）
+    try {
+      for (let i = 0; i < 3; i++) {
+        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)).catch(() => {});
+        await browserService.sleep(700);
+      }
+    } catch (e) { /* ignore */ }
+
+    // ===== 激活评论区（优先评论占位，排除干扰）=====
+    await page.evaluate(() => {
+      const ph = document.querySelector('[class*="comment"] [class*="input"], [class*="comment"] [contenteditable], [placeholder*="评论"], [placeholder*="说"]');
+      if (ph) ph.scrollIntoView({ behavior: 'instant', block: 'center' });
+    }).catch(() => {});
+    await browserService.sleep(800);
+
+    // 优先点击"评论输入占位"触发输入层
+    const activated = await page.evaluate(() => {
+      const isVisible = (el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 20 && r.height > 10 && el.offsetParent !== null;
+      };
+      // 优先：带"评论/说点什么" placeholder 或含评论 class 的输入占位
+      const placeholders = document.querySelectorAll(
+        '[placeholder*="评论"], [placeholder*="说点什么"], [placeholder*="说"], [class*="comment-input"], [class*="input-container"]'
+      );
+      for (const el of placeholders) {
+        if (isVisible(el)) {
+          el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+          el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+          el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+          return true;
+        }
+      }
+      return false;
+    });
+    if (activated) {
+      console.log(`[xhs] 已点击评论输入占位，等待输入层渲染...`);
+      await browserService.sleep(2000);
+    }
+
+    // ===== 查找输入框 =====
     const inputSelectors = [
-      'div[contenteditable="true"]', '[contenteditable="true"]',
-      'div[contenteditable="plaintext-only"]',
-      'textarea[placeholder*="评论"]', 'textarea[placeholder*="说"]',
-      'textarea',
+      // 小红书新版评论输入（说点什么 / 回复评论）
+      '[placeholder*="说点什么"]', '[placeholder*="说点"]',
+      'textarea[placeholder*="说点"]', 'textarea[placeholder*="说"]',
+      // 评论组件内的 contenteditable
+      '[class*="comment"] [contenteditable="true"]',
+      '[class*="comment"] [contenteditable]',
+      '[class*="Comment"] [contenteditable]',
+      '[class*="reply-input"] [contenteditable]', '[class*="reply-input"] textarea',
+      // 通用
+      '[contenteditable="true"]', '[contenteditable="plaintext-only"]',
+      'textarea[placeholder*="评论"]',
+      '[class*="comment"] textarea', 'textarea',
     ];
     let inputEl = null;
-    for (let retry = 0; retry < 3; retry++) {
+    for (let retry = 0; retry < 4; retry++) {
       for (const sel of inputSelectors) {
-        inputEl = await page.$(sel);
-        if (inputEl) break;
+        try {
+          const els = await page.$$(sel);
+          for (const el of els) {
+            const box = await el.boundingBox().catch(() => null);
+            const visible = box && box.width > 5 && box.height > 5;
+            // 排除弹幕/搜索框类（textarea placeholder 含"搜索"等）
+            if (visible) {
+              const tag = await el.evaluate(e => e.tagName).catch(() => '');
+              const ph = await el.evaluate(e => e.getAttribute('placeholder') || '').catch(() => '');
+              // 跳过搜索框
+              if (/搜索/i.test(ph)) continue;
+              inputEl = el;
+              // 确保在视口
+              await el.scrollIntoViewIfNeeded().catch(() => {});
+              break;
+            }
+          }
+          if (inputEl) break;
+        } catch (e) { /* ignore */ }
       }
       if (inputEl) break;
-      await browserService.sleep(1000);
+      // 再尝试点击占位一次
+      await page.evaluate(() => {
+        const el = document.querySelector('[placeholder*="说点"], [placeholder*="评论"], [class*="comment-input"]');
+        if (el) el.click();
+      }).catch(() => {});
+      await browserService.sleep(1200);
     }
 
     if (!inputEl) {
       throw new Error('未找到评论输入框');
     }
 
-    // 输入内容
-    await inputEl.click({ delay: 200 });
+    // ===== 模拟逐字输入（用 focus 替代 click，绕过 Playwright 遮挡检测导致 30s 超时）=====
+    try { await inputEl.focus({ timeout: 3000 }); } catch (e) { try { await inputEl.evaluate(el => el.focus()); } catch (e2) { /* ignore */ } }
     await browserService.sleep(300);
     await inputEl.evaluate(el => {
       if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') el.value = '';
@@ -896,37 +1077,300 @@ async function commentOnPost(postId, content) {
     });
     await browserService.sleep(200);
 
-    // 逐字输入
-    for (const char of content) {
-      await inputEl.type(char, { delay: 50 + Math.floor(Math.random() * 80) });
-    }
+    await browserService.humanType(page, inputEl, content);
     await browserService.sleep(800);
 
-    // 提交
-    const submitSelectors = ['button[class*="submit"]', 'button[class*="send"]', 'button:has-text("发布")', 'button:has-text("发送")'];
-    let submitted = false;
-    for (const sel of submitSelectors) {
-      try { const btn = await page.$(sel); if (btn) { await btn.click({ delay: 200 }); submitted = true; break; } }
-      catch (e) { /* ignore */ }
-    }
+    // ===== 提交（完全用 page.evaluate 找"发送"按钮并 dispatchEvent 触发，绕过 Playwright 可交互性检查）=====
+    let submitted = await page.evaluate((c) => {
+      const isVisible = (el) => {
+        if (!el || !el.offsetParent) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      };
+      // 找真正的"发送评论"按钮（在小红书评论输入框附近的 button，文本是"发送"/"评论"/"发布评论"，且 enabled）
+      const allBtns = Array.from(document.querySelectorAll('button, [role="button"], div[aria-label]'));
+      // 排除导航/工具栏的按钮
+      const candidates = allBtns.filter(b => {
+        if (!isVisible(b)) return false;
+        const text = (b.textContent || '').trim();
+        const cls = (b.className || '').toString();
+        // 只关心小按钮（避免选中"发布"等其他用途）
+        if (text === '发送' || text === '评论' || text === '发布评论' || text === '发表') {
+          return true;
+        }
+        // class 含 send/submit 且 size 小
+        if (/send|submit/i.test(cls)) {
+          const r = b.getBoundingClientRect();
+          if (r.width < 100) return true;
+        }
+        return false;
+      });
+      // 优先选最靠近评论输入框的
+      const inputEl = document.querySelector('[placeholder*="说点"], [placeholder*="评论"], [class*="comment"] [contenteditable]');
+      let target = null;
+      if (inputEl) {
+        const ir = inputEl.getBoundingClientRect();
+        let minDist = Infinity;
+        for (const b of candidates) {
+          const br = b.getBoundingClientRect();
+          // 按钮在输入框下方或附近
+          if (br.top < ir.bottom - 5) continue;
+          const dist = Math.abs(br.top - ir.bottom) + Math.abs(br.left - ir.left);
+          if (dist < minDist) { minDist = dist; target = b; }
+        }
+      }
+      // 兜底取第一个 enabled 按钮
+      if (!target) target = candidates.find(b => !b.disabled) || candidates[0];
+      if (!target) return false;
+      try { target.click(); return true; } catch (e) { return false; }
+    }, content);
+
     if (!submitted) {
-      await page.keyboard.press('Enter', { delay: 200 });
-      await browserService.sleep(500);
-      await page.keyboard.press('Enter', { delay: 200 });
+      // 兜底：聚焦输入框 + Ctrl+Enter / Enter 提交
+      try {
+        await inputEl.focus().catch(() => {});
+        await page.keyboard.press('Enter');
+        await browserService.sleep(500);
+        await page.keyboard.press('Enter');
+        submitted = true;
+      } catch (e) { /* ignore */ }
     }
 
     await browserService.sleep(2000);
 
-    db.prepare('INSERT INTO operation_logs (type, target, content, status, message) VALUES (?, ?, ?, ?, ?)')
-      .run('comment', `小红书: ${postId}`, `评论: ${content.substring(0, 50)}...`, 'success', JSON.stringify({ postId, content }));
-    return { success: true, message: '评论成功' };
+    // ===== 验证评论是否出现 =====
+    let verified = false;
+    try {
+      verified = await page.evaluate((snippet) => {
+        if (!snippet) return true;
+        const nodes = document.querySelectorAll('[class*="comment"] [class*="content"], [class*="comment-text"], [class*="text"]');
+        for (const n of nodes) {
+          if (n.textContent && n.textContent.includes(snippet)) return true;
+        }
+        return false;
+      }, content.substring(0, 12));
+    } catch(e) { /* ignore */ }
+
+    result.success = true;
+    result.message = verified ? '评论成功（已验证）' : '评论已提交';
+    db.prepare('INSERT INTO operation_logs (user_id, type, target, content, status, message) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(userId, 'comment', `小红书: ${postId}`, `评论: ${content.substring(0, 50)}...`, 'success',
+        JSON.stringify({ postId, content, verified }));
+    return result;
 
   } catch (error) {
     try { await browserService.takeScreenshot(`xhs_comment_error_${postId}`); } catch(e) {}
-    db.prepare('INSERT INTO operation_logs (type, target, content, status, message) VALUES (?, ?, ?, ?, ?)')
-      .run('comment', `小红书: ${postId}`, '评论失败', 'failed', error.message);
-    return { success: false, message: error.message };
+    result.message = error.message;
+    db.prepare('INSERT INTO operation_logs (user_id, type, target, content, status, message) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(userId, 'comment', `小红书: ${postId}`, '评论失败', 'failed', error.message);
+    return result;
+  } finally {
+    try { await browserService.closeBrowser(); } catch (e) { /* ignore */ }
   }
+}
+
+/**
+ * 回复小红书某条评论（Playwright 方案，与抖音 interactor.replyToComment 对齐）
+ * 流程：检查登录态 → 打开帖子 → 点击"回复"按钮 → 找回复输入框 → 模拟输入 → 提交
+ * @param {string} postId - 帖子ID
+ * @param {string} content - 回复内容
+ * @param {string} [commentId] - 要回复的评论ID（可选，若不指定则回复第一条评论）
+ * @param {number} userId - 系统用户ID（数据隔离）
+ */
+async function replyToComment(postId, content, commentId = null, userId = 1) {
+  let result = { success: false, message: '' };
+  let page = null;
+
+  try {
+    // 与评论一致：先关闭 Puppeteer 释放共享 userDataDir，再启动 Playwright
+    const puppeteerBrowser = require('./puppeteerBrowser');
+    try { await puppeteerBrowser.closeBrowser(); } catch (e) { /* ignore */ }
+    await browserService.resetBrowser();
+    await browserService.sleep(500);
+    page = await browserService.getMainPage('xiaohongshu');
+
+    const existing = db.prepare('SELECT xsec_token FROM xhs_posts WHERE post_id = ?').get(postId);
+    const xsecToken = existing?.xsec_token || '';
+    const postUrl = xsecToken
+      ? `https://www.xiaohongshu.com/explore/${postId}?xsec_token=${xsecToken}`
+      : `https://www.xiaohongshu.com/explore/${postId}`;
+
+    // ===== 前置检查：必须已登录小红书 =====
+    const cookies = await page.context().cookies([
+      'https://www.xiaohongshu.com',
+      'https://www.xhscdn.com',
+    ]);
+    const hasSession = cookies.some(c =>
+      (c.name === 'web_session' || c.name === 'webId' || c.name === 'a1' ||
+        c.name === 'customer-sso-sid' || c.name === 'access-token') && c.value
+    );
+    if (!hasSession) {
+      result.message = '未检测到小红书登录态，请先在「小红书账号管理」页面完成登录';
+      db.prepare('INSERT INTO operation_logs (user_id, type, target, content, status, message) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(userId, 'reply', `小红书: ${postId}`, '回复失败', 'failed', result.message);
+      return result;
+    }
+
+    await page.goto(postUrl, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
+    try { await page.waitForNetworkIdle({ idleTime: 800, timeout: 15000 }); } catch(e) {}
+    await browserService.sleep(3000);
+
+    // 滚动到底部评论区
+    await page.evaluate(() => { window.scrollTo(0, document.body.scrollHeight); });
+    await browserService.sleep(1500);
+
+    // ===== 查找"回复"按钮并点击 =====
+    let replyClicked = false;
+    // 方式A：按 commentId 精确定位对应评论行内的"回复"（若提供）
+    if (commentId) {
+      replyClicked = await page.evaluate((cid) => {
+        const findText = (el) => (el.textContent || '').trim() === '回复';
+        // 查找所有含 data-comment-id / data-id / 评论 id 的容器
+        const containers = document.querySelectorAll(
+          `[data-comment-id="${cid}"], [data-id="${cid}"], [data-note-id="${cid}"], [class*="comment"][id*="${cid}"]`
+        );
+        for (const c of containers) {
+          const btn = Array.from(c.querySelectorAll('span, div, button, a')).find(findText);
+          if (btn) {
+            btn.scrollIntoView({ behavior: 'instant', block: 'center' });
+            btn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+            btn.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+            btn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+            return true;
+          }
+        }
+        return false;
+      }, commentId);
+      if (replyClicked) console.log(`[xhs] 已按 commentId=${commentId} 定位并点击回复`);
+    }
+
+    // 方式B：通用查找第一个可见"回复"按钮
+    if (!replyClicked) {
+      const btns = await page.$$('span:has-text("回复"), div:has-text("回复"), [class*="reply"], [class*="reply-btn"], [class*="reply-button"]');
+      for (const btn of btns) {
+        try {
+          const text = (await btn.textContent() || '').trim();
+          const visible = await btn.evaluate(el => el.offsetParent !== null);
+          // 排除"回复"数量统计等无实际按钮意义的文本，取可点击且文本≈"回复"
+          if (visible && (text === '回复' || /^回复\s*$/.test(text))) {
+            await btn.click({ delay: 300 });
+            replyClicked = true;
+            break;
+          }
+        } catch (e) { /* ignore */ }
+      }
+    }
+
+    if (!replyClicked) {
+      result.message = '未找到回复按钮';
+      db.prepare('INSERT INTO operation_logs (user_id, type, target, content, status, message) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(userId, 'reply', `小红书: ${postId}`, '回复失败', 'failed', result.message);
+      return result;
+    }
+    await browserService.sleep(1500);
+
+    // ===== 查找回复输入框 =====
+    const replyInputSelectors = [
+      'textarea[placeholder*="回复"]', '[contenteditable="true"][placeholder*="回复"]',
+      '[class*="reply"] [contenteditable="true"]', '[class*="reply"] textarea',
+      '[class*="reply"] [contenteditable]',
+      'textarea[placeholder*="评论"]', '[contenteditable="true"]', 'textarea',
+    ];
+    let inputEl = null;
+    for (let retry = 0; retry < 4; retry++) {
+      for (const sel of replyInputSelectors) {
+        try {
+          const el = await page.$(sel);
+          if (!el) continue;
+          const box = await el.boundingBox().catch(() => null);
+          if (box && box.width > 5 && box.height > 5) { inputEl = el; break; }
+        } catch (e) { /* ignore */ }
+      }
+      if (inputEl) break;
+      await browserService.sleep(1200);
+    }
+
+    if (!inputEl) {
+      result.message = '未找到回复输入框';
+      db.prepare('INSERT INTO operation_logs (user_id, type, target, content, status, message) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(userId, 'reply', `小红书: ${postId}`, '回复失败', 'failed', result.message);
+      return result;
+    }
+
+    // ===== 模拟逐字输入（用 focus 替代 click，绕过 Playwright 遮挡检测导致 30s 超时）=====
+    try { await inputEl.focus({ timeout: 3000 }); } catch (e) { try { await inputEl.evaluate(el => el.focus()); } catch (e2) { /* ignore */ } }
+    await browserService.sleep(300);
+    await inputEl.evaluate(el => {
+      if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') el.value = '';
+      else el.textContent = '';
+    });
+    await browserService.sleep(200);
+
+    await browserService.humanType(page, inputEl, content);
+    await browserService.sleep(800);
+
+    // ===== 提交（完全用 page.evaluate 找"发送"按钮并 dispatchEvent 触发，绕过 Playwright 可交互性检查）=====
+    let submitted = await page.evaluate((c) => {
+      const isVisible = (el) => {
+        if (!el || !el.offsetParent) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      };
+      const allBtns = Array.from(document.querySelectorAll('button, [role="button"], div[aria-label]'));
+      const candidates = allBtns.filter(b => {
+        if (!isVisible(b)) return false;
+        const text = (b.textContent || '').trim();
+        const cls = (b.className || '').toString();
+        if (text === '发送' || text === '评论' || text === '发表' || text === '回复') return true;
+        if (/send|submit/i.test(cls)) {
+          const r = b.getBoundingClientRect();
+          if (r.width < 100) return true;
+        }
+        return false;
+      });
+      const inputEl = document.querySelector('[placeholder*="回复"], [placeholder*="说点"], [placeholder*="评论"], [class*="reply"] [contenteditable]');
+      let target = null;
+      if (inputEl) {
+        const ir = inputEl.getBoundingClientRect();
+        let minDist = Infinity;
+        for (const b of candidates) {
+          const br = b.getBoundingClientRect();
+          if (br.top < ir.bottom - 5) continue;
+          const dist = Math.abs(br.top - ir.bottom) + Math.abs(br.left - ir.left);
+          if (dist < minDist) { minDist = dist; target = b; }
+        }
+      }
+      if (!target) target = candidates.find(b => !b.disabled) || candidates[0];
+      if (!target) return false;
+      try { target.click(); return true; } catch (e) { return false; }
+    }, content);
+
+    if (!submitted) {
+      try {
+        await inputEl.focus().catch(() => {});
+        await page.keyboard.press('Enter');
+        await browserService.sleep(500);
+        await page.keyboard.press('Enter');
+      } catch (e) { /* ignore */ }
+    }
+
+    await browserService.sleep(2000);
+
+    result.success = true;
+    result.message = '回复成功';
+    db.prepare('INSERT INTO operation_logs (user_id, type, target, content, status, message) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(userId, 'reply', `小红书: ${postId}`, `回复: ${content.substring(0, 50)}...`, 'success',
+        JSON.stringify({ postId, content }));
+
+  } catch (error) {
+    try { await browserService.takeScreenshot(`xhs_reply_error_${postId}`); } catch(e) {}
+    result.message = error.message;
+    db.prepare('INSERT INTO operation_logs (user_id, type, target, content, status, message) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(userId, 'reply', `小红书: ${postId}`, '回复异常', 'failed', error.message);
+  } finally {
+    try { await browserService.closeBrowser(); } catch (e) { /* ignore */ }
+  }
+  return result;
 }
 
 // ============================================
@@ -934,7 +1378,7 @@ async function commentOnPost(postId, content) {
 // ============================================
 
 async function openPostInBrowser(url) {
-  const page = await browserService.getMainPage();
+  const page = await browserService.getMainPage('xiaohongshu');
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
   console.log('[xhs] 已在浏览器中打开:', url.substring(0, 80));
 }
@@ -956,7 +1400,7 @@ async function publishPost(post) {
     if (fp) browserService.setActiveFingerprint(fp);
   }
 
-  let page = await browserService.getMainPage();
+  let page = await browserService.getMainPage('xiaohongshu');
   await page.setViewportSize({ width: 1920, height: 1080 });
 
   // === 步骤1：打开 www ===
@@ -996,7 +1440,7 @@ async function publishPost(post) {
 
   // === 步骤2：点击侧边栏「发布」进入 creator ===
   console.log('[xhs-publish] 步骤2 — 回 www，点侧边栏「发布」');
-  await page.goto('https://www.xiaohongshu.com', { waitUntil: 'networkidle2', timeout: 15000 }).catch(() => {});
+  await page.goto('https://www.xiaohongshu.com', { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
   await browserService.sleep(3000);
 
   // 找侧边栏"发布"并点击
@@ -1022,7 +1466,7 @@ async function publishPost(post) {
   if (!curUrl.includes('creator')) {
     console.log('[xhs-publish] 未跳转，手动导航');
     await page.goto('https://creator.xiaohongshu.com/publish/publish?source=official&from=menu&target=image',
-      { waitUntil: 'networkidle2', timeout: 30000 }).catch(() => {});
+      { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
     await browserService.sleep(4000);
   }
 
@@ -1167,5 +1611,6 @@ async function publishPost(post) {
 
 module.exports = {
   xhsLogin, xhsCheckLogin, searchPosts, fetchPostDetail, fetchComments, commentOnPost,
+  replyToComment,
   openPostInBrowser, publishPost,
 };

@@ -1,4 +1,5 @@
-const browserService = require('./browser');
+const browserService = require('./browser');           // Playwright（与评论统一框架）
+const puppeteerBrowser = require('./puppeteerBrowser'); // 仅用于关闭，释放共享 userDataDir
 const db = require('../database');
 const config = require('../config');
 
@@ -20,29 +21,120 @@ async function waitForAnySelector(page, selectors, timeout = 15000) {
 }
 
 /**
- * 检测是否出现验证码（只检测确认可见的验证码）
+ * 检测是否出现验证码（覆盖抖音滑块/手机号/极验/验证条/验证页等）
  * 注意：不要用 innerText，在复杂页面中极慢！
  */
 async function checkCaptcha(page) {
   try {
-    // 方式1：检查特定验证码容器是否存在且可见
-    const hasCaptchaEl = await page.evaluate(() => {
-      for (const sel of ['.geetest', '.captcha', '.verify-captcha', '#captcha', '[class*="captcha-container"]']) {
+    // 0) URL 层面：抖音将用户重定向到独立验证页时，整页就是验证条
+    //    （如 www.douyin.com/verify/*、/safe-verify/*、包含 captcha 路径等）
+    const url = page.url();
+    if (/\/(verify|safe-verify|captcha|secsdk|challenge|security)[/-]/i.test(url)) {
+      return true;
+    }
+
+    return await page.evaluate(() => {
+      // 1) 检查特定验证码容器（覆盖抖音、极验、Tcaptcha、网易易盾、字节 secsdk 等多种）
+      const selectors = [
+        '.geetest', '.geetest_holder', '.geetest_panel',
+        '#captcha', '.captcha', '.verify-captcha', '.verify-slider',
+        '[class*="captcha-container"]', '[class*="captcha-"]',
+        '[class*="verify-"]', '[class*="slider"]', '[class*="puzzle"]',
+        '[class*="secsdk"]', '[class*="Captcha"]', '[class*="CaptchaSlider"]',
+        // 抖音特有的
+        '#verify-bar', '.verify-bar', '.verify-mask', '[class*="douyin-verify"]',
+        // 验证条（横条形态）
+        '[class*="verifyBar"]', '[class*="verify-bar-"]', '[class*="verify-slider"]',
+        '[class*="VerifyBar"]', '[class*="VerifySlider"]', '[class*="VerifyBarWrap"]',
+        // 字节/抖音的安全验证 iframe
+        'iframe[id*="secsdk"]', 'iframe[src*="secsdk"]', 'iframe[src*="verify"]',
+        'iframe[src*="captcha"]', 'iframe[src*="geetest"]',
+        // 极验/Tcaptcha iframe
+        'iframe[src*="captcha"]', 'iframe[src*="geetest"]', 'iframe[src*="verify"]',
+      ];
+      for (const sel of selectors) {
         const el = document.querySelector(sel);
-        if (el && el.offsetParent !== null) return true;
+        if (el && (el.offsetParent !== null || el.offsetWidth > 0 || el.offsetHeight > 0)) return true;
+      }
+
+      // 2) 检测大尺寸 modal/dialog 弹窗（验证码通常是大弹窗）
+      const modals = document.querySelectorAll('[class*="modal"], [class*="dialog"], [class*="Dialog"], [role="dialog"], [class*="Modal"]');
+      for (const m of modals) {
+        if (m.offsetParent === null) continue;
+        const text = (m.textContent || '').substring(0, 500);
+        if (/验证|captcha|滑块|手机号|拼图|点击此处|拖动/i.test(text)) return true;
+      }
+
+      // 3) 文字特征扫描（抖音各版本常见提示文字 + 一键登录弹窗 + 验证条）
+      const allText = (document.body?.textContent || '').substring(0, 8000);
+      if (/请完成下列验证后继续|滑块验证|手机号验证|图形验证|点击此处进行拼图验证|拖动滑块完成验证|向右拖动滑块|拖动滑块到最右边|安全验证|人机验证|开始验证|点击开始验证|风险验证|环境异常|操作过于频繁|请稍后再试|captcha|please verify|登录后即可搜索更多精彩视频|登录后即可搜索|一键登录/i.test(allText)) {
+        return true;
       }
       return false;
     });
-    if (hasCaptchaEl) return true;
-
-    // 方式2：用 textContent 快速扫一遍（比 innerText 快很多）
-    const hasCaptchaText = await page.evaluate(() => {
-      const allText = document.body?.textContent || '';
-      return allText.includes('请完成下列验证后继续');
-    });
-    if (hasCaptchaText) return true;
-
   } catch (e) { /* ignore */ }
+  return false;
+}
+
+/**
+ * 检测并自动点击抖音"一键登录"弹窗（搜索 API 触发的会话验证弹窗）
+ * 用户已登录（cookies 有效）但抖音要求快速验证会话，点击弹窗里的"一键登录"按钮
+ * @returns {boolean} 是否成功点击
+ */
+async function autoClickOneKeyLogin(page) {
+  try {
+    return await page.evaluate(() => {
+      // 优先找文案为"一键登录"的按钮
+      const btns = [...document.querySelectorAll('button, a, [role="button"], div[onclick]')];
+      for (const b of btns) {
+        const text = (b.textContent || '').trim();
+        if (text === '一键登录' || text.includes('一键登录')) {
+          b.click();
+          return true;
+        }
+      }
+      return false;
+    });
+  } catch (e) { return false; }
+}
+
+/**
+ * 等待用户手动完成验证码（滑块/手机号/拼图/一键登录弹窗/验证条），最长等待 120 秒。
+ * 检测到"一键登录"弹窗时先尝试自动点击；点击失败再等用户手动操作。
+ * 验证条/验证页被识别时记录详细日志（用户可看到是哪种验证）。
+ * 无验证码时立即返回 true；验证码通过返回 true；超时返回 false。
+ */
+async function waitCaptchaPass(page, keyword) {
+  if (!(await checkCaptcha(page))) return true; // 无验证码，直接通过
+
+  const verifyUrl = page.url();
+  const isVerifyPage = /\/(verify|safe-verify|captcha|secsdk|challenge|security)[/-]/i.test(verifyUrl);
+  console.log(`[scraper] ⚠️ 检测到${isVerifyPage ? '验证条页面（' + verifyUrl.substring(0, 80) + '）' : '验证弹窗（滑块/手机号/一键登录）'}，请在浏览器窗口中手动完成验证...`);
+  try { await browserService.takeScreenshot(`verify_${keyword}`); } catch(e) {}
+
+  const start = Date.now();
+  let autoClicked = false;
+  while (Date.now() - start < 120000) {
+    await browserService.sleep(3000);
+
+    // 第一次循环先尝试自动点击"一键登录"按钮
+    if (!autoClicked) {
+      const clicked = await autoClickOneKeyLogin(page);
+      if (clicked) {
+        console.log(`[scraper] 🔑 已自动点击"一键登录"按钮，等待抖音验证...`);
+        autoClicked = true;
+        await browserService.sleep(3000); // 给抖音一些时间处理验证请求
+        continue;
+      }
+      autoClicked = true; // 即使失败也置位，避免重复尝试
+    }
+
+    if (!(await checkCaptcha(page))) {
+      console.log(`[scraper] ✅ 验证已通过，继续抓取`);
+      return true;
+    }
+  }
+  console.log(`[scraper] ❌ 等待验证超时（120秒），本次跳过`);
   return false;
 }
 
@@ -110,18 +202,50 @@ async function extractCardDisplayInfo(page) {
  * 2. 从 DOM 卡片提取展示信息（辅）
  */
 async function searchAndScrape(keyword, options = {}) {
-  const { sortType = 'general', maxResults = 20 } = options;
+  const { sortType = 'general', maxResults = 20, userId = 1 } = options;
 
+  // 与评论保持一致：先关闭 Puppeteer 浏览器释放共享 userDataDir lockfile，
+  // 再用 Playwright 复用同一 profile（Puppeteer 持久化的登录态可复用）
+  try { await puppeteerBrowser.closeBrowser(); } catch (e) { /* ignore */ }
+  await browserService.resetBrowser();
+  await browserService.sleep(500);
   const page = await browserService.getMainPage();
   const results = [];
   let keywordRecord = null;
 
   try {
-    // 获取或创建关键词记录
-    // 按 id DESC 取最新一条记录（避免重复关键词导致取到旧 ID）
-    keywordRecord = db.prepare('SELECT id FROM keywords WHERE keyword = ? ORDER BY id DESC').get(keyword);
+    // ===== 前置检查：必须已登录抖音（否则搜索页会触发滑块/手机号验证码，抓不到数据）=====
+    let loggedIn = false;
+    try {
+      // Playwright 用 context.cookies(urls) 显式传抖音域名取登录态（cookies 是 origin 隔离的）
+      const cookies = await page.context().cookies([
+        'https://www.douyin.com',
+        'https://creator.douyin.com',
+        'https://www.snssdk.com',
+        'https://www.bytedance.com',
+        'https://www.ixigua.com'
+      ]);
+      loggedIn = cookies.some(c =>
+        c.name === 'sessionid' || c.name === 'passport_csrf_token' || c.name === 'uid_tt' ||
+        c.name.startsWith('sessionid') || c.name === 'sid' || c.name === 'ttwid' ||
+        (c.value && /(douyin|creator\.douyin|snssdk|bytedance|byteic|ixigua|amemv)/i.test(c.domain))
+      );
+    } catch(e) { /* ignore */ }
+    if (!loggedIn) {
+      console.warn(`[scraper] ⚠️ 未检测到抖音登录 cookies（需要 sessionid / passport_csrf_token / uid_tt）`);
+      console.warn(`[scraper]    请在账号页点击「Puppeteer 浏览器登录 → 登录抖音」完成扫码后重试`);
+      // 通过操作日志给前端留痕
+      try {
+        db.prepare('INSERT INTO operation_logs (user_id, type, target, content, status, message) VALUES (?, ?, ?, ?, ?, ?)')
+          .run(userId, 'scrape', `关键词: ${keyword}`, '跳过抓取：未登录抖音', 'warning',
+            '请在「多媒体账号管理」页面使用 Puppeteer 登录抖音后再抓取');
+      } catch(e) {}
+      return results;
+    }
+    // 获取或创建关键词记录（限定当前用户，实现关键词按用户隔离）
+    keywordRecord = db.prepare('SELECT id FROM keywords WHERE user_id = ? AND keyword = ? ORDER BY id DESC').get(userId, keyword);
     if (!keywordRecord) {
-      const info = db.prepare('INSERT INTO keywords (keyword, sort_type) VALUES (?, ?)').run(keyword, sortType);
+      const info = db.prepare('INSERT INTO keywords (user_id, keyword, sort_type) VALUES (?, ?, ?)').run(userId, keyword, sortType);
       keywordRecord = { id: info.lastInsertRowid };
     }
 
@@ -171,7 +295,7 @@ async function searchAndScrape(keyword, options = {}) {
 
             list.forEach(item => {
               const aweme = item.aweme_info || item;
-              const id = aweme.aweme_id || aweme.video_id || '';
+              const id = aweme.aweme_id || aweme.video_id || aweme.aid || aweme.item_id || '';
               if (!id || apiResults.find(r => r.id === id)) return;
               const authorInfo = aweme.author || aweme.user || {};
               const videoInfo = aweme.video || {};
@@ -200,35 +324,83 @@ async function searchAndScrape(keyword, options = {}) {
 
     page.on('response', responseHandler);
 
+    // 导航前随机等待（模拟人类操作）
+    await browserService.sleep(browserService.randomDelay(2000, 5000));
+
     // 导航到搜索页
-    await page.goto(searchUrl, { waitUntil: 'networkidle2', timeout: 60000 });
+    await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
 
     // 等第一次 API 响应 + 渲染
     await browserService.sleep(3000);
 
-    // 如果结果不足，滚动加载更多
+    // === 关键：导航后立即检查验证码 ===
+    // 验证码拦截时搜索 API 不会返回真实数据，必须先处理验证码再抓取。
+    // 用户需在 Puppeteer 浏览器窗口中手动完成滑块/手机号验证。
+    if (!(await waitCaptchaPass(page, keyword))) {
+      page.off('response', responseHandler);
+      return results;
+    }
+
+    // 若之前被验证码拦截，此时已通过 → 重新加载搜索页让真实数据返回
+    if (apiResults.length === 0) {
+      console.log(`[scraper] 验证码已通过，重新加载搜索页...`);
+      await browserService.sleep(1000);
+      await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
+      await browserService.sleep(3000);
+    }
+
+    // 如果结果不足，滚动加载更多（模拟人类逐次滚动）
     if (apiResults.length < 5) {
       console.log(`[scraper] 首屏 ${apiResults.length} 条，滚动加载更多...`);
       for (let i = 0; i < 3; i++) {
-        await page.mouse.wheel({ deltaY: 1200 });
-        await browserService.sleep(3000);
+        // 分 3-5 次小步滚动模拟人类操作，避免触发反爬验证
+        const steps = 3 + Math.floor(Math.random() * 3);
+        for (let s = 0; s < steps; s++) {
+          await page.mouse.wheel(0, 200 + Math.floor(Math.random() * 400));
+          await browserService.sleep(400 + Math.floor(Math.random() * 600));
+        }
+        await browserService.sleep(2000 + Math.floor(Math.random() * 2000));
         if (apiResults.length >= 10) break;
       }
       console.log(`[scraper] 滚动后共 ${apiResults.length} 条`);
     }
 
-    const found = await waitForAnySelector(page, ['.search-result-card', '#search-body-container'], 5000);
+    // 保存 API 捕获的数据（多等一阵确保异步 handler 完成）
+    await browserService.sleep(2000);
+    console.log(`[scraper] 保存 ${apiResults.length} 条...`);
+    if (apiResults.length > 0) {
+      const insertVideo = db.prepare(`
+        INSERT OR IGNORE INTO videos (keyword_id, video_id, title, author, author_id, avatar, cover_url, like_count, comment_count, share_count, collect_count, video_url)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      let saved = 0;
+      for (const apiItem of apiResults) {
+        try {
+          insertVideo.run(
+            keywordRecord.id, apiItem.id, apiItem.title, apiItem.author, apiItem.author_id, apiItem.avatar,
+            apiItem.cover_url, apiItem.like_count, apiItem.comment_count, apiItem.share_count, apiItem.collect_count,
+            `https://www.douyin.com/video/${apiItem.id}`
+          );
+          saved++;
+        } catch(e) { /* dup or other */ }
+      }
+      console.log(`[scraper] 保存完成: ${saved} 条`);
+    } else {
+      console.log(`[scraper] 无 API 数据可保存`);
+    }
+
+    const found = await waitForAnySelector(page, ['.search-result-card', '#search-body-container'], 5000).catch(() => null);
     console.log(`[scraper] 搜索容器: ${found || 'none'}, API数据: ${apiResults.length} 条`);
 
-    // 检测验证码
+    // 阶段1：滚动后若再次出现验证码，等待用户手动通过并重新加载
     console.log(`[scraper] 阶段1: 验证码检测...`);
-    if (await checkCaptcha(page)) {
-      console.log(`[scraper] 检测到验证码，请在浏览器窗口中手动完成`);
-      await browserService.takeScreenshot(`captcha_${keyword}`);
-      const captchaStart = Date.now();
-      while (Date.now() - captchaStart < 120000) {
+    const captchaWasShown = await checkCaptcha(page);
+    if (captchaWasShown) {
+      if (await waitCaptchaPass(page, keyword)) {
+        console.log(`[scraper] 验证码已通过，重新加载搜索页获取数据...`);
+        await browserService.sleep(1000);
+        await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
         await browserService.sleep(3000);
-        if (!(await checkCaptcha(page))) { console.log(`[scraper] 验证码已通过`); break; }
       }
     }
 
@@ -237,12 +409,13 @@ async function searchAndScrape(keyword, options = {}) {
     const cardDisplayInfo = await extractCardDisplayInfo(page);
     console.log(`[scraper] 卡片信息: ${cardDisplayInfo.length} 条`);
 
-    // 如果还需要更多数据，尝试鼠标滚轮
+    // 如果还需要更多数据，尝试鼠标滚轮（逐次缓慢滚动模拟人类）
     if (apiResults.length < 5 || cardDisplayInfo.length < 5) {
       console.log(`[scraper] 阶段3: 滚动加载...`);
-      await page.mouse.wheel({ deltaY: 800 });
-      await browserService.sleep(2000);
-      await page.mouse.wheel({ deltaY: 800 });
+      for (let s = 0; s < 6; s++) {
+        await page.mouse.wheel(0, 200 + Math.floor(Math.random() * 300));
+        await browserService.sleep(500 + Math.floor(Math.random() * 800));
+      }
       await browserService.sleep(2000);
     }
 
@@ -337,14 +510,16 @@ async function searchAndScrape(keyword, options = {}) {
             });
             console.log(`[scraper] 卡片${i} -> 视频: ${videoId}`);
 
-            // 按 Escape 关闭弹窗，比 goBack 快
+            // 按 Escape 关闭弹窗
+            await browserService.sleep(browserService.randomDelay(500, 1200));
             await page.keyboard.press('Escape');
-            await browserService.sleep(1000);
+            await browserService.sleep(browserService.randomDelay(800, 1500));
 
             // 如果 URL 没恢复，使用 goBack
             if (page.url() === currentUrl) {
+              await browserService.sleep(browserService.randomDelay(1500, 3000));
               await page.goBack().catch(() => page.goto(searchUrl)).catch(() => {});
-              await browserService.sleep(1500);
+              await browserService.sleep(browserService.randomDelay(1500, 3000));
             }
           } else {
             // 尝试点击卡片内的图片区域
@@ -373,10 +548,10 @@ async function searchAndScrape(keyword, options = {}) {
             }
             console.log(`[scraper] 卡片${i}点击后无导航 (URL: ${currentUrl.substring(0, 80)})`);
 
-            // 确保回到搜索页
             if (currentUrl !== beforeUrl) {
+              await browserService.sleep(browserService.randomDelay(1000, 2000));
               await page.goBack().catch(() => page.goto(searchUrl)).catch(() => {});
-              await browserService.sleep(2000);
+              await browserService.sleep(browserService.randomDelay(1500, 3000));
             }
           }
         }
@@ -391,29 +566,29 @@ async function searchAndScrape(keyword, options = {}) {
     // 清理事件监听（忽略错误）
     try { page.off('response', responseHandler); } catch(e) {}
 
-    // 保存到数据库
+    // 保存到数据库（归属当前用户）
     const insertVideo = db.prepare(`
-      INSERT OR IGNORE INTO videos (keyword_id, video_id, title, author, author_id, avatar, cover_url, like_count, comment_count, share_count, collect_count, video_url)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT OR IGNORE INTO videos (user_id, keyword_id, video_id, title, author, author_id, avatar, cover_url, like_count, comment_count, share_count, collect_count, video_url)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     for (const v of mergedResults) {
       insertVideo.run(
-        keywordRecord.id, v.video_id, v.title, v.author, v.author_id, v.avatar,
+        userId, keywordRecord.id, v.video_id, v.title, v.author, v.author_id, v.avatar,
         v.cover_url, v.like_count, v.comment_count, v.share_count, v.collect_count, v.video_url
       );
       results.push(v);
     }
 
-    // 记录日志
-    db.prepare('INSERT INTO operation_logs (type, target, content, status, message) VALUES (?, ?, ?, ?, ?)')
-      .run('scrape', `关键词: ${keyword}`, `抓取到 ${results.length} 个视频`, results.length > 0 ? 'success' : 'success',
+    // 记录日志（归属当前用户）
+    db.prepare('INSERT INTO operation_logs (user_id, type, target, content, status, message) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(userId, 'scrape', `关键词: ${keyword}`, `抓取到 ${results.length} 个视频`, results.length > 0 ? 'success' : 'success',
         JSON.stringify({ keyword, count: results.length }));
 
   } catch (error) {
     try { await browserService.takeScreenshot(`scrape_error_${keyword}`); } catch (e) { /* ignore */ }
-    db.prepare('INSERT INTO operation_logs (type, target, content, status, message) VALUES (?, ?, ?, ?, ?)')
-      .run('scrape', `关键词: ${keyword}`, '抓取失败', 'failed', error.message);
+    db.prepare('INSERT INTO operation_logs (user_id, type, target, content, status, message) VALUES (?, ?, ?, ?, ?)')
+      .run(userId, 'scrape', `关键词: ${keyword}`, '抓取失败', 'failed', error.message);
     throw error;
   }
 
@@ -422,12 +597,14 @@ async function searchAndScrape(keyword, options = {}) {
 
 /**
  * 批量抓取多个关键词
+ * @param {string[]} keywords - 关键词列表
+ * @param {number} userId - 系统用户ID（数据隔离）
  */
-async function batchScrape(keywords) {
+async function batchScrape(keywords, userId = 1) {
   const allResults = [];
   for (const kw of keywords) {
     try {
-      const results = await searchAndScrape(kw);
+      const results = await searchAndScrape(kw, { userId });
       allResults.push({ keyword: kw, results, status: 'success' });
     } catch (error) {
       allResults.push({ keyword: kw, results: [], status: 'failed', error: error.message });

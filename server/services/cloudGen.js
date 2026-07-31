@@ -1,5 +1,6 @@
 const path = require('path');
 const fs = require('fs');
+const db = require('../database');
 
 const CONFIG_PATH = path.join(__dirname, '..', '..', 'data', 'cloud_token.json');
 
@@ -8,15 +9,53 @@ const tasks = new Map();
 const taskQueue = [];
 let isProcessing = false;
 
+// ==================== 数据库持久化（刷新/重启后任务仍在） ====================
+function upsertTask(task) {
+  try {
+    db.prepare(`INSERT INTO gen_tasks (id, user_id, type, prompt, status, result_url, error, created_at, completed_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        status=excluded.status,
+        result_url=excluded.result_url,
+        error=excluded.error,
+        completed_at=excluded.completed_at`)
+      .run(task.id, task.userId || 1, task.type, task.prompt || '',
+        task.status, task.resultUrl || '', task.error || null,
+        task.createdAt || Date.now(), task.completedAt || null);
+  } catch (e) {
+    console.error('[cloudGen] 持久化任务失败:', e.message);
+  }
+}
+
+// 启动时从数据库加载历史任务到内存 Map（供 getQueueStatus / getTask 查询）
+function loadTasksFromDb() {
+  try {
+    const rows = db.prepare('SELECT * FROM gen_tasks ORDER BY created_at DESC LIMIT 200').all();
+    for (const r of rows) {
+      tasks.set(r.id, {
+        id: r.id, type: r.type, prompt: r.prompt || '',
+        userId: r.user_id || 1, status: r.status,
+        createdAt: r.created_at || Date.now(), completedAt: r.completed_at || null,
+        resultUrl: r.result_url || null, error: r.error || null,
+      });
+    }
+    if (rows.length > 0) console.log(`[cloudGen] 已从数据库加载 ${rows.length} 个历史任务`);
+  } catch (e) {
+    console.error('[cloudGen] 加载历史任务失败:', e.message);
+  }
+}
+
 function genTaskId(type) {
   const prefix = type === 'image' ? 'img' : 'vid';
   return `${prefix}_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
 }
 
-function getQueueStatus() {
+function getQueueStatus(userId) {
   const list = [];
   for (const [id, task] of tasks) {
     if (['pending', 'running', 'done', 'failed'].includes(task.status)) {
+      // 用户隔离：只能查看自己的任务
+      if (userId && task.userId !== userId) continue;
       list.push({
         id, type: task.type, prompt: task.prompt.substring(0, 60),
         status: task.status, createdAt: task.createdAt,
@@ -136,17 +175,20 @@ async function generateVideoViaSDK(prompt) {
 
 /**
  * 提交生成任务
+ * options: { userId } 记录任务归属用户，实现多用户隔离
  */
 async function submitTask(type, prompt, options = {}) {
   const taskId = genTaskId(type);
   const task = {
     id: taskId, type, prompt, options,
+    userId: options.userId || 1,   // 任务归属用户
     status: 'pending', createdAt: Date.now(), completedAt: null,
     resultUrl: null, error: null,
   };
   tasks.set(taskId, task);
+  upsertTask(task);   // 持久化到数据库
   taskQueue.push(taskId);
-  console.log(`[cloudGen] 任务 ${taskId} 已加入队列 (排队: ${taskQueue.length})`);
+  console.log(`[cloudGen] 任务 ${taskId} 已加入队列 (用户${task.userId}, 排队: ${taskQueue.length})`);
   setImmediate(() => processQueue());
   return taskId;
 }
@@ -164,6 +206,7 @@ async function processQueue() {
   }
 
   task.status = 'running';
+  upsertTask(task);   // 持久化 running 状态
   console.log(`[cloudGen] 开始执行: ${taskId} (剩余排队: ${taskQueue.length})`);
 
   try {
@@ -172,11 +215,13 @@ async function processQueue() {
     task.status = 'done';
     task.completedAt = Date.now();
     task.resultUrl = result.result_url || '';
+    upsertTask(task);   // 持久化 done + resultUrl
     console.log(`[cloudGen] 完成: ${taskId}`);
   } catch (e) {
     task.status = 'failed';
     task.completedAt = Date.now();
     task.error = e.message;
+    upsertTask(task);   // 持久化 failed + error
     console.error(`[cloudGen] 失败: ${taskId} - ${e.message}`);
   } finally {
     isProcessing = false;
@@ -184,9 +229,11 @@ async function processQueue() {
   }
 }
 
-function getTask(taskId) {
+function getTask(taskId, userId) {
   const task = tasks.get(taskId);
   if (!task) return null;
+  // 用户隔离：只能查看自己的任务
+  if (userId && task.userId !== userId) return null;
   return {
     id: task.id, type: task.type, prompt: task.prompt.substring(0, 100),
     status: task.status, createdAt: task.createdAt,
@@ -199,10 +246,11 @@ function getTask(taskId) {
  * 获取最近一次成功生成的图片任务（type='image' && status='done'）。
  * 优先返回最新的；若没有返回 null。
  */
-function getLatestImage() {
+function getLatestImage(userId) {
   let latest = null;
   for (const [, task] of tasks) {
     if (task.type === 'image' && task.status === 'done' && task.resultUrl) {
+      if (userId && task.userId !== userId) continue;
       if (!latest || task.createdAt > latest.createdAt) latest = task;
     }
   }
@@ -215,5 +263,8 @@ function getLatestImage() {
     completedAt: latest.completedAt,
   };
 }
+
+// 启动时从数据库加载历史任务，刷新/重启后任务队列不丢失
+loadTasksFromDb();
 
 module.exports = { saveCredentials, submitTask, getTask, getQueueStatus, getLatestImage };

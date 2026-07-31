@@ -10,6 +10,13 @@ const router = express.Router();
 const path = require('path');
 const fs = require('fs');
 const db = require('../database');
+const userRouter = require('./user');
+
+// 全局鉴权：所有 onboard 接口均要求登录，用户身份取当前登录用户，防止越权访问他人数据
+router.use(userRouter.authMiddleware);
+
+// 便捷取当前用户ID（忽略客户端传来的 user_id 参数，防止伪造）
+function getUserId(req) { return req.currentUser?.id || 1; }
 
 // ============ 知识库 ============
 const KNOWLEDGE_DIR = path.join(__dirname, '..', '..', 'knowledge');
@@ -773,8 +780,8 @@ async function agentProcess(message, snapshot) {
         delete snapshot._pendingAction;
         const generated = generateTemplatesWithLLM(pa.prompt, pa.templateType);
         if (generated && generated.length > 0) {
-          const insert = db.prepare('INSERT INTO templates (type, name, content, description) VALUES (?, ?, ?, ?)');
-          generated.forEach(t => insert.run(pa.templateType || 'comment', t.name, t.content, t.description || ''));
+          const insert = db.prepare('INSERT INTO templates (user_id, type, name, content, description) VALUES (?, ?, ?, ?, ?)');
+          generated.forEach(t => insert.run(agentProcess.userId || 1, pa.templateType || 'comment', t.name, t.content, t.description || ''));
           const reply = '✅ **已为你生成 ' + generated.length + ' 个' + typeName + '：**\n\n' +
             generated.map((t, i) => (i + 1) + '. **' + t.name + '**\n   ' + t.content + (t.description ? '\n   _' + t.description + '_' : '')).join('\n\n') +
             '\n\n已保存到「评论模板」页面，可直接查看。';
@@ -938,11 +945,12 @@ function agentProcessChannels(message, snapshot) {
 function agentConfirm(message, snapshot, genKw, genTask) {
   const lmsg = message.toLowerCase();
   if (lmsg.includes('确认')||lmsg.includes('启用')||lmsg.includes('✅')) {
-    const insertKw = db.prepare('INSERT INTO keywords (keyword, sort_type) VALUES (?, ?)');
+    const uid = agentProcess.userId || 1;
+    const insertKw = db.prepare('INSERT INTO keywords (user_id, keyword, sort_type) VALUES (?, ?, ?)');
     const kwIds = [];
-    const insertMany = db.transaction((kws)=>{for(const k of kws){const info=insertKw.run(k,'general');kwIds.push(info.lastInsertRowid);}});
+    const insertMany = db.transaction((kws)=>{for(const k of kws){const info=insertKw.run(uid, k, 'general');kwIds.push(info.lastInsertRowid);}});
     insertMany(genKw);
-    db.prepare(`INSERT INTO tasks (name, type, keyword_ids, interval_minutes, status) VALUES (?,?,?,?,'active')`).run(genTask.name, genTask.type, JSON.stringify(kwIds), genTask.interval_minutes);
+    db.prepare(`INSERT INTO tasks (user_id, name, type, keyword_ids, interval_minutes, status) VALUES (?,?,?,?,?,'active')`).run(uid, genTask.name, genTask.type, JSON.stringify(kwIds), genTask.interval_minutes);
     const reply = '✅ **已确认启用！** 系统已为你：\n' +
       '✓ 添加 **' + genKw.length + ' 个关键词**\n' +
       '✓ 创建自动任务 **「' + genTask.name + '」**\n' +
@@ -1046,9 +1054,10 @@ async function executeGeneratePost(action) {
       coverDesc = kws + '相关的精美展示图';
     }
 
-    const stmt = db.prepare(`INSERT INTO generated_posts (keywords, prompt, title, content, hashtags, cover_desc, image_url, platform, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'xiaohongshu', 'draft')`);
-    stmt.run(kws, kws, title, content, JSON.stringify(hashtagsArr), coverDesc, action.imageUrl || null);
-    const id = db.prepare('SELECT MAX(id) as id FROM generated_posts').get().id;
+    const uid = executeGeneratePost.userId || agentProcess.userId || 1;
+    const stmt = db.prepare(`INSERT INTO generated_posts (user_id, keywords, prompt, title, content, hashtags, cover_desc, image_url, platform, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'xiaohongshu', 'draft')`);
+    stmt.run(uid, kws, kws, title, content, JSON.stringify(hashtagsArr), coverDesc, action.imageUrl || null);
+    const id = db.prepare('SELECT id FROM generated_posts WHERE user_id = ? ORDER BY id DESC LIMIT 1').get(uid)?.id;
     return { success: true, title, id, imageUrl: action.imageUrl || null };
   } catch(e) {
     return { success: false, error: e.message };
@@ -1155,11 +1164,12 @@ function agentAddKeywords(message, snapshot) {
 
   // 写入
   if (kws.length > 0) {
-    const insertKw = db.prepare('INSERT INTO keywords (keyword, sort_type) VALUES (?, ?)');
+    const uid = agentProcess.userId || 1;
+    const insertKw = db.prepare('INSERT INTO keywords (user_id, keyword, sort_type) VALUES (?, ?, ?)');
     let count = 0;
     const insertMany = db.transaction((keywords)=>{
       for(const k of keywords){
-        try{insertKw.run(k,'general');count++;}catch(e){}
+        try{insertKw.run(uid, k, 'general');count++;}catch(e){}
       }
     });
     insertMany(kws);
@@ -1301,7 +1311,7 @@ function executePendingAction(snapshot) {
     let apiError = null;
     try {
       const cloudGen = require('../services/cloudGen');
-      taskId = await cloudGen.submitTask(typeKey, action.prompt);
+      taskId = await cloudGen.submitTask(typeKey, action.prompt, { userId: agentProcess.userId || 1 });
     } catch (e) {
       apiError = e.message;
     }
@@ -1329,7 +1339,7 @@ function agentListOrCreateTemplate(message, type, snapshot) {
 
   // 查看
   if (lmsg.includes('查看') || lmsg.includes('有哪些') || lmsg.includes('列表')) {
-    const list = db.prepare('SELECT * FROM templates WHERE type = ? AND status IS NULL').all(type);
+    const list = db.prepare('SELECT * FROM templates WHERE user_id = ? AND type = ? AND status IS NULL').all(agentProcess.userId || 1, type);
     if (list.length === 0) {
       const reply = '当前还没有' + typeName + '模板，我可以帮你添加一个。请告诉我模板的内容。';
       return { reply, next_step:'agent', suggestions:['添加评论模板','添加回复模板','创建任务'], actions:[], config_update:null, completed:false, snapshot };
@@ -1364,7 +1374,7 @@ function agentListOrCreateTemplate(message, type, snapshot) {
   const content = contentMatch ? contentMatch[1].trim() : message.replace(/添加|创建|新建|评论|回复|模板|模版/g, '').trim();
   if (content && content.length > 5) {
     const name = (type === 'comment' ? '评论' : '回复') + '模板 - ' + content.substring(0, 20);
-    const r = db.prepare('INSERT INTO templates (type, name, content) VALUES (?, ?, ?)').run(type, name, content);
+    const r = db.prepare('INSERT INTO templates (user_id, type, name, content) VALUES (?, ?, ?, ?)').run(agentProcess.userId || 1, type, name, content);
     const reply = '✅ 已添加' + typeName + '模板：\n> ' + content + '\n\n你可以继续让我做其他事情。';
     return { reply, next_step:'agent', suggestions:['查看评论模板','创建任务','生成图片','添加关键词'], actions:[{type:'add_template', template_id: r.lastInsertRowid}], config_update:null, completed:false, snapshot };
   }
@@ -1373,8 +1383,9 @@ function agentListOrCreateTemplate(message, type, snapshot) {
 }
 
 function agentCreateTask(message, snapshot) {
-  // 基于当前配置自动创建（取最新5个关键词）
-  const kws = db.prepare('SELECT id, keyword FROM keywords ORDER BY id DESC LIMIT 5').all();
+  const uid = agentProcess.userId || 1;
+  // 基于当前配置自动创建（取当前用户最新5个关键词）
+  const kws = db.prepare('SELECT id, keyword FROM keywords WHERE user_id = ? ORDER BY id DESC LIMIT 5').all(uid);
   if (kws.length === 0) {
     const reply = '目前还没有关键词，请先添加关键词才能创建任务。\n\n例如：\n"添加关键词 深圳美食推荐"\n"自动生成关键词"';
     return { reply, next_step:'agent', suggestions:['添加关键词','生成关键词','配置引导'], actions:[], config_update:null, completed:false, snapshot };
@@ -1383,7 +1394,7 @@ function agentCreateTask(message, snapshot) {
   const name = '【自动】' + (snapshot.industry||'通用') + '获客';
   const type = 'mixed';
   const interval = 120;
-  db.prepare(`INSERT INTO tasks (name, type, keyword_ids, interval_minutes, status) VALUES (?,?,?,?,'active')`).run(name, type, JSON.stringify(kwIds), interval);
+  db.prepare(`INSERT INTO tasks (user_id, name, type, keyword_ids, interval_minutes, status) VALUES (?,?,?,?,?,'active')`).run(uid, name, type, JSON.stringify(kwIds), interval);
   const reply = '✅ 已创建自动任务：\n' +
     '- **名称**：' + name + '\n' +
     '- **类型**：抓取 + 评论\n' +
@@ -1491,7 +1502,10 @@ router.post('/chat', async (req, res) => {
   const { message, current_step } = req.body;
   if (!message || !message.trim()) return res.status(400).json({ success:false, message:'消息不能为空' });
 
-  const userId = req.body.user_id || 1;
+  const userId = getUserId(req);
+  // 注入 userId 供 agentProcess / executeGeneratePost 内部写库使用（数据隔离）
+  agentProcess.userId = userId;
+  executeGeneratePost.userId = userId;
   const step = current_step || 'agent';
 
   // 获取当前 snapshot
@@ -1696,7 +1710,7 @@ router.post('/chat', async (req, res) => {
 
 router.get('/progress', (req, res) => {
   try {
-    const userId = req.query.user_id || 1;
+    const userId = getUserId(req);
     const session = db.prepare('SELECT * FROM onboard_sessions WHERE user_id = ?').get(userId);
     const profile = db.prepare('SELECT industry, location, target_audience, channels, budget, scale, keywords FROM user_profiles WHERE user_id = ?').get(userId);
     if (session) {
@@ -1710,7 +1724,7 @@ router.get('/progress', (req, res) => {
 
 router.get('/snapshot', (req, res) => {
   try {
-    const userId = req.query.user_id || 1;
+    const userId = getUserId(req);
     const session = db.prepare('SELECT * FROM onboard_sessions WHERE user_id = ?').get(userId);
     res.json({ success:true, snapshot:session?JSON.parse(session.snapshot_json||'{}'):{} });
   } catch(e) { res.json({ success:true, snapshot:{} }); }
@@ -1718,7 +1732,7 @@ router.get('/snapshot', (req, res) => {
 
 router.get('/profile', (req, res) => {
   try {
-    const userId = req.query.user_id || 1;
+    const userId = getUserId(req);
     const profile = db.prepare('SELECT * FROM user_profiles WHERE user_id = ?').get(userId);
     res.json({ success:true, profile:profile||null });
   } catch(e) { res.json({ success:true, profile:null }); }
@@ -1726,7 +1740,7 @@ router.get('/profile', (req, res) => {
 
 router.post('/reset', (req, res) => {
   try {
-    const userId = req.body.user_id || 1;
+    const userId = getUserId(req);
     db.prepare('DELETE FROM onboard_sessions WHERE user_id = ?').run(userId);
     db.prepare('DELETE FROM onboard_chat_logs WHERE user_id = ?').run(userId);
     res.json({ success:true, message:'已重置' });
@@ -1735,7 +1749,7 @@ router.post('/reset', (req, res) => {
 
 router.post('/skip', (req, res) => {
   try {
-    const userId = req.body.user_id || 1;
+    const userId = getUserId(req);
     const def = { industry:'综合', location:'全国', target:'通用客群', channels:'全部渠道' };
     db.prepare(`INSERT OR REPLACE INTO onboard_sessions (user_id, current_step, snapshot_json, updated_at) VALUES (?,?,'completed',?,datetime('now','localtime'))`).run(userId, JSON.stringify(def));
     db.prepare(`INSERT OR REPLACE INTO user_profiles (user_id, industry, location, target_audience, channels, updated_at) VALUES (?,?,?,?,?,datetime('now','localtime'))`).run(userId, def.industry, def.location, def.target, def.channels);

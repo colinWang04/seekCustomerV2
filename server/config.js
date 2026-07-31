@@ -12,23 +12,25 @@ module.exports = {
   screenshotDir: path.join(__dirname, '..', 'screenshots'),
 
   // Puppeteer 配置
+  // 注意：历史版本验证过，此"简单配置"可以正常抓取抖音且不触发滑块/手机号验证。
+  // 之前增加的大量反检测 flags 和 UA 伪造反而产生"指纹不一致"，更容易被抖音识别。
   puppeteer: {
-    headless: false, // 设为 false 以便看到浏览器操作
+    headless: false,
     args: [
+      '--no-sandbox',
+      '--disable-setuid-sandbox',
       '--disable-dev-shm-usage',
       '--disable-gpu',
-      '--window-size=2200,1300',
-      '--disable-blink-features=AutomationControlled',
     ],
-    // 使用本地 Chrome 150（你自己的浏览器，指纹完全一致）
-    executablePath: process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    // executablePath 留空 = 使用 puppeteer 自带的 Chromium 127（与 stealth 插件兼容性最好）
+    executablePath: undefined,
   },
 
-  // 随机 User-Agent 池（模拟真实 Win/Mac Chrome 用户）
-  userAgent: null,  // 默认不固定 UA，改为用 getRandomUA 随机
+  // User-Agent 池（与 puppeteer 自带 Chromium 127 版本匹配）
+  userAgent: null,
   userAgents: [
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36 Edg/150.0.0.0',
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36 Edg/149.0.0.0',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
   ],
 
   // 随机获取 User-Agent

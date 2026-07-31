@@ -5,13 +5,14 @@ const db = require('../database');
  * 从百度地图搜索商户
  * @param {string} keyword - 关键词（如"火锅"）
  * @param {string} city - 城市（如"杭州"）
+ * @param {number} userId - 系统用户ID（数据隔离）
  */
-async function searchBaidu(keyword, city) {
+async function searchBaidu(keyword, city, userId = 1) {
   const page = await browserService.getMainPage();
   const merchants = [];
 
   // 注入 API 拦截 - 捕获地图API返回的JSON数据
-  await page.evaluateOnNewDocument(() => {
+  await page.addInitScript(() => {
     window.__map_api_data = [];
     // 拦截 fetch
     const origFetch = window.fetch;
@@ -472,18 +473,19 @@ async function searchBaidu(keyword, city) {
   }
 
   console.log(`[map] 百度找到 ${merchants.length} 家商户`);
-  return saveMerchants(merchants);
+  return saveMerchants(merchants, userId);
 }
 
 /**
  * 从高德地图搜索商户
+ * @param {number} userId - 系统用户ID（数据隔离）
  */
-async function searchAmap(keyword, city) {
+async function searchAmap(keyword, city, userId = 1) {
   const page = await browserService.getMainPage();
   const merchants = [];
 
   // 注入API拦截
-  await page.evaluateOnNewDocument(() => {
+  await page.addInitScript(() => {
     window.__map_api_data = [];
     const origFetch = window.fetch;
     window.fetch = function(...args) {
@@ -771,29 +773,29 @@ async function searchAmap(keyword, city) {
   }
 
   console.log(`[map] 高德找到 ${merchants.length} 家商户`);
-  return saveMerchants(merchants);
+  return saveMerchants(merchants, userId);
 }
 
 /**
- * 保存商户到数据库
+ * 保存商户到数据库（归属当前用户）
  */
-function saveMerchants(merchants) {
+function saveMerchants(merchants, userId = 1) {
   const insert = db.prepare(`
-    INSERT OR IGNORE INTO merchants (source, keyword, city, name, address, phone, phone_extra,
+    INSERT OR IGNORE INTO merchants (user_id, source, keyword, city, name, address, phone, phone_extra,
       category, rating, review_count, price, opening_hours, lng, lat, district, tags, source_url)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   let saved = 0;
   for (const m of merchants) {
     try {
-      const info = insert.run(m.source, m.keyword, m.city, m.name, m.address, m.phone, m.phone_extra,
+      const info = insert.run(userId, m.source, m.keyword, m.city, m.name, m.address, m.phone, m.phone_extra,
         m.category, m.rating, m.review_count, m.price, m.opening_hours,
         m.lng, m.lat, m.district, m.tags, m.source_url);
       if (info.changes > 0) saved++;
     } catch (e) { /* duplicate */ }
   }
-  db.prepare('INSERT INTO operation_logs (type, target, content, status, message) VALUES (?, ?, ?, ?, ?)')
-    .run('scrape', `地图: ${merchants[0]?.keyword || ''} ${merchants[0]?.city || ''}`,
+  db.prepare('INSERT INTO operation_logs (user_id, type, target, content, status, message) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(userId, 'scrape', `地图: ${merchants[0]?.keyword || ''} ${merchants[0]?.city || ''}`,
       `保存 ${saved} 家商户`, 'success', JSON.stringify({ count: saved }));
   console.log(`[map] 保存 ${saved} 家商户`);
   return merchants;

@@ -194,6 +194,7 @@
 
     /* ======== Buttons ======== */
     .btn { border-radius: var(--radius-sm); font-weight: 500; transition: var(--transition); letter-spacing: .3px; padding: 8px 18px; font-size: 13px; }
+    .btn-xs { padding: 3px 8px; font-size: 12px; border-radius: 6px; line-height: 1.4; }
     .btn-accent { background: linear-gradient(135deg, var(--accent), #00b894); color: #000; border: none;
       box-shadow: 0 4px 15px var(--accent-glow); font-weight: 600; }
     .btn-accent:hover { transform: translateY(-1px); box-shadow: 0 6px 25px var(--accent-glow); color: #000; }
@@ -513,10 +514,24 @@
     .login-tab:hover:not(.active) { color:var(--text2); }
     .login-field { position:relative; margin-bottom:16px; }
     .login-field i { position:absolute; left:14px; top:50%; transform:translateY(-50%); color:var(--text-muted); font-size:16px; }
-    .login-input { width:100%; padding:12px 14px 12px 40px; border-radius:12px; border:1px solid var(--border);
-      background:rgba(255,255,255,0.04); color:var(--text); font-size:14px; outline:none; transition:all 0.25s; }
-    .login-input:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(0,212,170,0.1); }
-    .login-input::placeholder { color:var(--text-muted); }
+    .login-input { width:100%; padding:12px 14px 12px 40px; border-radius:12px; border:1px solid var(--border-strong);
+      background:rgba(0,0,0,0.35); color:#f1f5f9; font-size:14px; font-weight:500; outline:none; transition:all 0.25s;
+      -webkit-text-fill-color:#f1f5f9; caret-color:var(--accent); }
+    .login-input:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(0,212,170,0.15); background:rgba(0,0,0,0.45); }
+    .login-input::placeholder { color:#94a3b8; opacity:1; font-weight:400; }
+    /* 强制覆盖 Bootstrap 默认 input 样式（部分浏览器 / 主题会覆盖） */
+    input.login-input, input.login-input:focus { -webkit-text-fill-color:#f1f5f9 !important; }
+    /* 覆盖 Chrome 自动填充（历史值/密码管理器）默认的白底黑字样式：
+       使用 -webkit-box-shadow 内阴影模拟背景色，transition 超长延时阻止白色闪现 */
+    .login-input:-webkit-autofill,
+    .login-input:-webkit-autofill:hover,
+    .login-input:-webkit-autofill:focus {
+      -webkit-text-fill-color:#f1f5f9 !important;
+      -webkit-box-shadow:0 0 0 1000px #121937 inset !important;
+      box-shadow:0 0 0 1000px #121937 inset !important;
+      caret-color:var(--accent) !important;
+      transition:background-color 9999999s ease-in-out 0s, box-shadow 9999999s ease-in-out 0s;
+    }
     .login-error { font-size:13px; color:var(--danger); margin-bottom:12px; min-height:0; display:none; }
     .login-btn { width:100%; padding:12px; border-radius:12px; border:none; font-size:15px; font-weight:600;
       background:linear-gradient(135deg,var(--accent),#0ea5e9); color:#fff; cursor:pointer; transition:all 0.25s; }
@@ -559,6 +574,30 @@
       .onboard-chat { flex:1; min-height:400px; }
       .onboard-msg { max-width:95%; }
     }
+    /* === 多媒体账号管理页 === */
+    .sau-tabs { display:flex; gap:4px; }
+    .sau-tab { padding:6px 16px; border:none; background:rgba(255,255,255,0.04); color:var(--text-muted); border-radius:6px; cursor:pointer; font-size:13px; transition:var(--transition); }
+    .sau-tab.active { background:var(--accent); color:#fff; }
+    .sau-tab:hover:not(.active) { background:rgba(255,255,255,0.08); }
+    .sau-table { width:100%; border-collapse:collapse; font-size:13px; }
+    .sau-table th { text-align:left; padding:10px 12px; color:var(--text-muted); font-weight:500; border-bottom:1px solid var(--border); }
+    .sau-table td { padding:10px 12px; border-bottom:1px solid var(--border); vertical-align:middle; }
+    .sau-table tr:hover td { background:rgba(255,255,255,0.02); }
+    .sau-avatar { width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:600;color:#fff; }
+    .sau-tag { display:inline-block; padding:2px 10px; border-radius:4px; font-size:12px; }
+    .sau-tag-success { background:rgba(40,167,69,0.15); color:var(--success); }
+    .sau-tag-danger  { background:rgba(220,53,69,0.15); color:var(--danger); }
+    .sau-tag-info    { background:rgba(100,100,255,0.15); color:#69f; }
+    .sau-tag-warning { background:rgba(255,193,7,0.15); color:var(--warning); }
+    .sau-tag-douyin   { background:rgba(255,64,81,0.12); color:#ff4051; }
+    .sau-tag-xhs      { background:rgba(255,90,90,0.12); color:#ff5a5a; }
+    .modal-overlay { position:fixed; top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:1000; }
+    .modal-box { background:var(--bg-card); border-radius:12px; overflow:hidden; width:100%; }
+    .modal-header { padding:14px 20px; font-size:15px; font-weight:600; border-bottom:1px solid var(--border); }
+    .modal-body { padding:20px; }
+    .modal-footer { padding:12px 20px; display:flex; justify-content:flex-end; gap:8px; border-top:1px solid var(--border); }
+    .rotating-icon { animation: sauSpin 1s linear infinite; }
+    @keyframes sauSpin { from{transform:rotate(0deg)} to{transform:rotate(360deg)} }
   </style>
 </head>
 <body>
@@ -645,7 +684,7 @@
       <i class="bi bi-robot"></i> AI 获客
     </a>
     <a class="nav-item" data-page="account" onclick="switchPage('account')">
-      <i class="bi bi-person-circle"></i> 账号管理
+      <i class="bi bi-window-stack"></i> 多媒体账号
     </a>
     <a class="nav-item" data-page="keywords" onclick="switchPage('keywords')">
       <i class="bi bi-tags"></i> 关键词管理
@@ -670,6 +709,9 @@
     <div class="sidebar-section">工具</div>
     <a class="nav-item" data-page="aicreate" onclick="switchPage('aicreate')">
       <i class="bi bi-stars"></i> AI 创作
+    </a>
+    <a class="nav-item" data-page="publish" onclick="switchPage('publish')">
+      <i class="bi bi-send-fill"></i> 发布中心
     </a>
     <a class="nav-item" data-page="wechat" onclick="switchPage('wechat')">
       <i class="bi bi-wechat"></i> 微信验证
@@ -720,26 +762,6 @@
     <div class="row mt-3 g-3">
       <div class="col-md-4">
         <div class="glass-card">
-          <div class="card-title"><i class="bi bi-tiktok"></i> 抖音登录状态</div>
-          <div id="dashboardDyStatus" class="d-flex align-items-center gap-2 mb-3" style="font-size:14px;">
-            <span class="status-dot offline"></span>
-            <span>未登录</span>
-          </div>
-          <button class="btn btn-accent btn-sm" onclick="handleLogin()"><i class="bi bi-box-arrow-in-right me-1"></i> 登录抖音</button>
-        </div>
-      </div>
-      <div class="col-md-4">
-        <div class="glass-card">
-          <div class="card-title"><i class="bi bi-bookmark-heart"></i> 小红书登录状态</div>
-          <div id="dashboardXhsStatus" class="d-flex align-items-center gap-2 mb-3" style="font-size:14px;">
-            <span class="status-dot offline"></span>
-            <span>未登录</span>
-          </div>
-          <button class="btn btn-accent2 btn-sm" onclick="xhsLogin()"><i class="bi bi-box-arrow-in-right me-1"></i> 登录小红书</button>
-        </div>
-      </div>
-      <div class="col-md-4">
-        <div class="glass-card">
           <div class="card-title"><i class="bi bi-clock"></i> 最近操作</div>
           <div id="recentLogs"><div class="empty-state"><i class="bi bi-inbox"></i><p>暂无操作记录</p></div></div>
         </div>
@@ -750,80 +772,153 @@
   <!-- ============ Account Page ============ -->
   <div class="page d-none" id="page-account">
     <div class="page-header">
-      <h2><i class="bi bi-person-circle"></i>账号管理</h2>
+      <h2><i class="bi bi-window-stack"></i> 多媒体账号管理</h2>
       <div id="accountHeaderBtns">
-        <button class="btn btn-accent2 btn-sm" id="userMgrBtn" onclick="showUserListModal()" style="display:none"><i class="bi bi-people me-1"></i> 用户管理</button>
-        <button class="btn btn-outline btn-sm ms-2" id="accountLogoutBtn" onclick="logoutUser()" style="display:none"><i class="bi bi-box-arrow-right me-1"></i> 退出</button>
+        <button class="btn btn-outline btn-sm" id="accountLogoutBtn" onclick="logoutUser()" style="display:none"><i class="bi bi-box-arrow-right me-1"></i> 退出</button>
       </div>
     </div>
 
-    <!-- 个人信息卡片 -->
+    <!-- 系统个人账号 -->
     <div class="glass-card mb-3" id="accountInfoCard">
       <div class="d-flex align-items-center gap-3" id="accountInfoContent">
-        <div style="width:56px;height:56px;border-radius:50%;background:rgba(255,255,255,0.06);display:flex;align-items:center;justify-content:center;font-size:24px;color:var(--text-muted);"><i class="bi bi-person"></i></div>
+        <div style="width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,0.06);display:flex;align-items:center;justify-content:center;font-size:20px;color:var(--text-muted);"><i class="bi bi-person"></i></div>
         <div>
-          <div style="font-weight:600;font-size:15px;" id="accountDisplayName">未登录</div>
-          <div style="font-size:12px;color:var(--text-muted);" id="accountRole">请登录或注册系统账户</div>
+          <div style="font-weight:600;font-size:14px;" id="accountDisplayName">未登录</div>
+          <div style="font-size:12px;color:var(--text-muted);" id="accountRole">请登录系统账户</div>
         </div>
         <div style="margin-left:auto;">
           <button class="btn btn-accent btn-sm" id="accountLoginBtn" onclick="showLoginModal()"><i class="bi bi-box-arrow-in-right me-1"></i> 登录</button>
           <button class="btn btn-outline btn-sm ms-2" id="accountRegisterBtn" onclick="showRegisterModal()"><i class="bi bi-person-plus me-1"></i> 注册</button>
-          <button class="btn btn-outline btn-sm ms-2" id="accountEditBtn" onclick="showProfileEditModal()" style="display:none"><i class="bi bi-pencil me-1"></i> 编辑资料</button>
         </div>
       </div>
     </div>
 
-    <!-- 获客配置卡片 -->
-    <div class="glass-card mb-3" id="accountProfileCard" style="display:none">
-      <div class="card-title"><i class="bi bi-sliders"></i> 获客配置</div>
+    <!-- 平台 Tab -->
+    <div class="sau-tabs mb-3">
+      <button class="sau-tab active" onclick="sauSwitchTab('all', this)">全部</button>
+      <button class="sau-tab" onclick="sauSwitchTab('douyin', this)"><i class="bi bi-tiktok"></i> 抖音</button>
+      <button class="sau-tab" onclick="sauSwitchTab('xiaohongshu', this)"><i class="bi bi-bookmark-heart"></i> 小红书</button>
+    </div>
+
+    <!-- 搜索 + 操作栏 -->
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <input type="text" class="form-control" id="sauSearchInput" placeholder="输入名称搜索" style="width:300px" oninput="sauRenderTable()">
+      <div class="d-flex gap-2">
+        <button class="btn btn-accent btn-sm" onclick="sauShowAddDialog()"><i class="bi bi-plus-lg me-1"></i> 添加账号</button>
+        <button class="btn btn-outline btn-sm" onclick="sauRefreshAccounts()" id="sauRefreshBtn"><i class="bi bi-arrow-repeat me-1"></i> 刷新</button>
+      </div>
+    </div>
+
+    <!-- 账号表格 -->
+    <div class="glass-card" style="overflow-x:auto">
+      <table class="sau-table">
+        <thead><tr>
+          <th style="width:60px">头像</th><th>名称</th><th style="width:100px">平台</th><th style="width:100px">状态</th><th style="width:150px">操作</th>
+        </tr></thead>
+        <tbody id="sauAccountTbody"><tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:40px">加载中...</td></tr></tbody>
+      </table>
+    </div>
+
+    <!-- Puppeteer 浏览器登录区域 -->
+    <div class="glass-card mt-3 p-3">
+      <div style="font-weight:600;font-size:14px;margin-bottom:12px;display:flex;align-items:center;gap:8px">
+        <i class="bi bi-robot"></i> Puppeteer 浏览器登录
+        <span style="font-size:11px;color:var(--text-muted);font-weight:400">（独立的浏览器实例，需手动扫码登录）</span>
+      </div>
       <div class="row g-3">
-        <div class="col-md-4"><label class="form-label">行业</label><input type="text" class="form-control" id="apIndustry" placeholder="如：餐饮美食"></div>
-        <div class="col-md-4"><label class="form-label">地点</label><input type="text" class="form-control" id="apLocation" placeholder="如：北京"></div>
-        <div class="col-md-4"><label class="form-label">目标客群</label><input type="text" class="form-control" id="apTarget" placeholder="如：25-35岁白领"></div>
-        <div class="col-md-4"><label class="form-label">获客渠道</label><input type="text" class="form-control" id="apChannels" placeholder="如：抖音、小红书"></div>
-        <div class="col-md-4"><label class="form-label">预算</label><input type="text" class="form-control" id="apBudget" placeholder="如：5000/月"></div>
-        <div class="col-md-4"><label class="form-label">规模</label><input type="text" class="form-control" id="apScale" placeholder="如：小型"></div>
-        <div class="col-12"><label class="form-label">关键词</label><input type="text" class="form-control" id="apKeywords" placeholder="逗号分隔"></div>
-        <div class="col-12"><button class="btn btn-accent" onclick="saveAccountProfile()"><i class="bi bi-floppy me-1"></i> 保存配置</button></div>
-      </div>
-    </div>
-
-    <!-- 第三方账号绑定 -->
-    <div class="row g-3">
-      <div class="col-md-4">
-        <div class="glass-card">
-          <div class="card-title"><i class="bi bi-tiktok"></i> 抖音登录状态</div>
-          <div id="accountDyStatus" class="d-flex align-items-center gap-2 mb-3" style="font-size:14px;">
-            <span class="status-dot offline"></span>
-            <span>未登录</span>
+        <div class="col-md-6">
+          <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:8px;padding:12px">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+              <span><i class="bi bi-tiktok" style="color:var(--accent)"></i> <strong>抖音</strong></span>
+              <span id="puppeteerDyStatus" style="font-size:12px;color:var(--text-muted)"><span class="status-dot offline"></span> 未登录</span>
+            </div>
+            <div class="d-flex gap-2">
+              <button class="btn btn-accent btn-sm" id="puppeteerDyLoginBtn" onclick="puppeteerLogin('douyin')"><i class="bi bi-box-arrow-in-right me-1"></i> 登录抖音</button>
+              <button class="btn btn-outline-danger btn-sm" id="puppeteerDyLogoutBtn" onclick="puppeteerLogout('douyin')" style="display:none"><i class="bi bi-box-arrow-left me-1"></i> 退出</button>
+            </div>
           </div>
-          <button class="btn btn-accent btn-sm" onclick="handleLogin()"><i class="bi bi-box-arrow-in-right me-1"></i> 登录抖音</button>
         </div>
-      </div>
-      <div class="col-md-4">
-        <div class="glass-card">
-          <div class="card-title"><i class="bi bi-bookmark-heart"></i> 小红书登录状态</div>
-          <div id="accountXhsStatus" class="d-flex align-items-center gap-2 mb-3" style="font-size:14px;">
-            <span class="status-dot offline"></span>
-            <span>未登录</span>
+        <div class="col-md-6">
+          <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:8px;padding:12px">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+              <span><i class="bi bi-bookmark-heart" style="color:var(--accent)"></i> <strong>小红书</strong></span>
+              <span id="puppeteerXhsStatus" style="font-size:12px;color:var(--text-muted)"><span class="status-dot offline"></span> 未登录</span>
+            </div>
+            <div class="d-flex gap-2">
+              <button class="btn btn-accent btn-sm" id="puppeteerXhsLoginBtn" onclick="puppeteerLogin('xiaohongshu')"><i class="bi bi-box-arrow-in-right me-1"></i> 登录小红书</button>
+              <button class="btn btn-outline-danger btn-sm" id="puppeteerXhsLogoutBtn" onclick="puppeteerLogout('xiaohongshu')" style="display:none"><i class="bi bi-box-arrow-left me-1"></i> 退出</button>
+            </div>
           </div>
-          <button class="btn btn-accent2 btn-sm" onclick="xhsLogin()"><i class="bi bi-box-arrow-in-right me-1"></i> 登录小红书</button>
-        </div>
-      </div>
-      <div class="col-md-4">
-        <div class="glass-card">
-          <div class="card-title"><i class="bi bi-wechat"></i> 微信账号</div>
-          <div id="accountWechatInfo" style="color:var(--text-muted);font-size:13px;">未绑定</div>
-          <hr style="border-color:var(--border);margin:12px 0;">
-          <button class="btn btn-success btn-sm w-100" onclick="showBindWechat()"><i class="bi bi-qr-code me-1"></i> 绑定微信</button>
         </div>
       </div>
     </div>
+  </div>
 
-    <!-- 操作日志 -->
-    <div class="glass-card mt-3" id="accountLogCard" style="display:none">
-      <div class="card-title"><i class="bi bi-clock-history"></i> 我的操作记录</div>
-      <div style="max-height:200px;overflow-y:auto;font-size:12px;" id="accountLogList"><div class="text-center py-3" style="color:var(--text-muted)">暂无记录</div></div>
+  <!-- 添加账号对话框 -->
+  <div class="modal-overlay" id="sauAddModal" style="display:none">
+    <div class="modal-box" style="max-width:440px">
+      <div class="modal-header">添加媒体账号</div>
+      <div class="modal-body">
+        <div class="mb-3"><label class="form-label">平台</label><select class="form-select" id="sauAddPlatform"><option value="douyin">抖音</option><option value="xiaohongshu">小红书</option></select></div>
+        <div class="mb-3"><label class="form-label">账号名称</label><input class="form-control" id="sauAddName" placeholder="给自己的账号取个名字"></div>
+        <div id="sauQRContainer" style="display:none;text-align:center">
+          <div id="sauQRLoading"><i class="bi bi-arrow-repeat rotating-icon" style="font-size:32px;color:var(--text-muted)"></i><p style="color:var(--text-muted);margin-top:8px" id="sauQRLoadingMsg">请求中...</p></div>
+          <img id="sauQRImg" style="width:200px;height:200px;border:1px solid var(--border);border-radius:8px;display:none" src="">
+          <p style="font-size:12px;color:var(--text-muted);margin-top:4px" id="sauQRTip">请使用对应平台APP扫描二维码登录</p>
+          <div id="sauQRSuccess" style="display:none;font-size:40px;color:var(--success)"><i class="bi bi-check-circle-fill"></i><p style="font-size:14px;color:var(--success);margin-top:4px">添加成功</p></div>
+          <div id="sauQRFail" style="display:none;font-size:40px;color:var(--danger)"><i class="bi bi-x-circle-fill"></i><p style="font-size:14px;color:var(--danger);margin-top:4px" id="sauQRFailMsg">添加失败</p></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline btn-sm" onclick="sauCloseAddDialog()">取消</button>
+        <button class="btn btn-accent btn-sm" id="sauAddConfirmBtn" onclick="sauStartLogin()">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 帖子详情弹窗 -->
+  <div class="modal-overlay" id="pubDetailModal" style="display:none" onclick="if(event.target===this)this.style.display='none'">
+    <div class="modal-box" style="max-width:600px">
+      <div class="modal-header d-flex justify-content-between align-items-center">
+        <span>帖子详情</span>
+        <button class="btn btn-outline btn-sm" onclick="document.getElementById('pubDetailModal').style.display='none'" style="border:none;font-size:18px">&times;</button>
+      </div>
+      <div class="modal-body">
+        <img id="pubDetailImg" style="max-width:100%;max-height:300px;border-radius:8px;margin-bottom:12px;display:none">
+        <h4 id="pubDetailTitle" style="font-size:16px;margin-bottom:8px"></h4>
+        <div id="pubDetailContent" style="font-size:13px;color:var(--text-muted);line-height:1.6;margin-bottom:12px"></div>
+        <div style="display:flex;gap:8px;align-items:center;font-size:12px;color:var(--text-muted)">
+          <span id="pubDetailPlatform"></span>
+          <span id="pubDetailDate"></span>
+        </div>
+        <div style="margin-top:12px">
+          <a id="pubDetailLink" href="" target="_blank" class="btn btn-accent btn-sm" style="display:none"><i class="bi bi-box-arrow-up-right me-1"></i> 查看原帖</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 发布到抖音弹窗（录入标题/描述） -->
+  <div class="modal-overlay" id="publishDyModal" style="display:none" onclick="if(event.target===this)this.style.display='none'">
+    <div class="modal-box" style="max-width:560px">
+      <div class="modal-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-camera-video-fill" style="color:#69f0ae"></i> 发布到抖音</span>
+        <button class="btn btn-outline btn-sm" onclick="document.getElementById('publishDyModal').style.display='none'" style="border:none;font-size:18px">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label">标题</label>
+          <input type="text" class="form-control" id="publishDyTitle" maxlength="55" placeholder="请输入抖音发布标题">
+        </div>
+        <div class="mb-3">
+          <label class="form-label">描述 / 文案</label>
+          <textarea class="form-control" id="publishDyDesc" rows="4" placeholder="请输入视频描述文案"></textarea>
+        </div>
+        <div style="display:flex;gap:8px;justify-content:flex-end">
+          <button class="btn btn-ghost" onclick="document.getElementById('publishDyModal').style.display='none'">取消</button>
+          <button class="btn btn-accent" onclick="doPublishDouyin()"><i class="bi bi-send me-1"></i> 确认发布</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -850,21 +945,14 @@
       <h2><i class="bi bi-play-btn"></i>视频数据</h2>
       <button class="btn btn-accent" onclick="manualScrape()"><i class="bi bi-search me-1"></i> 立即抓取</button>
     </div>
-    <div class="row g-3 mb-3">
-      <div class="col-md-12">
-        <div class="glass-card">
-          <div class="card-title"><i class="bi bi-tiktok"></i> 抖音登录状态</div>
-          <div class="d-flex align-items-center gap-2 flex-wrap">
-            <div id="videoPageDyStatus" class="d-flex align-items-center gap-2" style="font-size:14px;">
-              <span class="status-dot offline"></span>
-              <span>未登录</span>
-            </div>
-            <button class="btn btn-accent btn-sm" onclick="handleLogin()"><i class="bi bi-box-arrow-in-right me-1"></i> 登录抖音</button>
-          </div>
-        </div>
-      </div>
+<div class="row g-3 mb-3"><div class="col-md-6"><div class="glass-card" style="padding:12px">
+    <div class="input-group">
+      <input type="text" class="form-control" id="dyCustomKeyword" placeholder="输入抖音关键词搜索" onkeydown="if(event.key==='Enter')dySearch()">
+      <button class="btn btn-accent" onclick="dySearch()"><i class="bi bi-search me-1"></i> 搜索</button>
     </div>
-    <div class="glass-card">
+    <small style="color:var(--text-muted);font-size:11px">按关键词搜索抓取抖音视频数据</small>
+  </div></div></div>
+        <div class="glass-card">
       <div class="row mb-3"><div class="col-md-4"><select class="form-select" id="videoKeywordFilter" onchange="loadVideos()"><option value="">全部关键词</option></select></div></div>
       <div class="table-responsive">
         <table class="table table-dark">
@@ -924,22 +1012,13 @@
     <div class="row g-3 mb-3">
       <div class="col-md-6">
         <div class="glass-card">
-          <div class="card-title"><i class="bi bi-bookmark-heart"></i> 小红书登录状态</div>
-          <div id="xhsLoginStatus" class="d-flex align-items-center gap-2 mb-3" style="font-size:14px;">
-            <span class="status-dot offline"></span>
-            <span>未登录</span>
-          </div>
-          <button class="btn btn-accent2 btn-sm" onclick="xhsLogin()"><i class="bi bi-box-arrow-in-right me-1"></i> 登录小红书</button>
-        </div>
-      </div>
-      <div class="col-md-6">
-        <div class="glass-card">
           <div class="card-title"><i class="bi bi-search"></i> 关键词搜索</div>
           <div class="input-group mb-2">
-            <select class="form-select" id="xhsKeywordSelect" onchange="if(this.value) xhsSearchWithKw(this.value)"><option value="">请选择系统关键词</option></select>
-            <button class="btn btn-accent" onclick="xhsSearch()">搜索</button>
+            <input type="text" class="form-control" id="xhsCustomKeyword" placeholder="输入自定义关键词" onkeydown="if(event.key==='Enter')xhsSearch()">
+            <select class="form-select" id="xhsKeywordSelect" onchange="if(this.value){document.getElementById('xhsCustomKeyword').value=this.value;xhsSearch()}"><option value="">系统关键词</option></select>
+            <button class="btn btn-accent" onclick="xhsSearch()"><i class="bi bi-search me-1"></i> 搜索</button>
           </div>
-          <small style="color:var(--text-muted)">使用系统已配置的关键词搜索小红书帖子</small>
+          <small style="color:var(--text-muted)">输入关键词或从系统关键词中选择，点击搜索抓取帖子</small>
         </div>
       </div>
     </div>
@@ -999,6 +1078,26 @@
       </div>
       <nav id="mapPagination"><ul class="pagination justify-content-center mt-3"></ul></nav>
     </div>
+  </div>
+
+  <!-- ============ 发布中心 ============ -->
+  <div class="page d-none" id="page-publish">
+    <div class="page-header"><h2><i class="bi bi-send-fill"></i> 发布中心</h2></div>
+
+    <!-- 筛选 Tab -->
+    <div class="sau-tabs mb-3">
+      <button class="sau-tab active" onclick="publishFilterTab('all', this)">全部</button>
+      <button class="sau-tab" onclick="publishFilterTab('xiaohongshu', this)"><i class="bi bi-bookmark-heart"></i> 小红书</button>
+      <button class="sau-tab" onclick="publishFilterTab('douyin', this)"><i class="bi bi-tiktok"></i> 抖音</button>
+    </div>
+
+    <!-- 发布列表 -->
+    <div id="publishListContainer">
+      <div class="text-center py-4" style="color:var(--text-muted);">加载中...</div>
+    </div>
+
+    <!-- 分页 -->
+    <div class="d-flex justify-content-center mt-3" id="publishPagination"></div>
   </div>
 
   <!-- ============ AI Creation Page ============ -->
@@ -1511,7 +1610,8 @@ function apiError(err) { showError(err.responseJSON?.message || err.message || '
 async function apiGet(url) {
   const res = await fetch(API + url, { headers: { 'Authorization': getToken() || '' } });
   if (!res.ok) throw new Error('请求失败: ' + res.status);
-  return res.json();
+  const text = await res.text();
+  try { return JSON.parse(text); } catch(e) { throw new Error('JSON 解析失败(' + res.headers.get('content-type') + '): ' + text.substring(0, 200)); }
 }
 async function apiPost(url, data) {
   const res = await fetch(API + url, { method: 'POST', headers: authHeaders(), body: JSON.stringify(data) });
@@ -1551,6 +1651,7 @@ function switchPage(page) {
   else if (page === 'templates') loadTemplates();
   else if (page === 'tasks') { loadTasks(); loadTaskKeywords(); loadExecutions(); }
   else if (page === 'logs') loadLogs();
+  else if (page === 'publish') publishLoad();
   else if (page === 'account') { checkLoginStatus(); xhsCheckStatus(); }
   else if (page === 'xiaohongshu') { xhsCheckStatus(); loadXhsKeywords(); xhsLoadPosts(); }
   else if (page === 'map') { mapLoadMerchants(); }
@@ -1633,7 +1734,7 @@ async function checkLoginStatus() {
   try {
     const r = await apiGet('/auth/status');
     const loggedIn = r.loggedIn && r.account;
-    const dyStatusEls = ['dashboardDyStatus', 'videoPageDyStatus', 'accountDyStatus'];
+    const dyStatusEls = []; // 已移至多媒体账号管理
     const html = loggedIn
       ? '<span class="status-dot online"></span><strong>' + escHtml(r.account.nickname) + '</strong>' +
         '<span style="color:var(--success);font-size:13px;">已登录</span>' +
@@ -1774,6 +1875,21 @@ async function manualScrape() {
   try { showToast('开始全量抓取...', 'info'); const r = await apiPost('/scrape', {}); if (r.success) showToast('批量抓取任务已启动', 'info'); } catch (e) { apiError(e); }
 }
 
+async function dySearch() {
+  const kw = document.getElementById('dyCustomKeyword').value.trim();
+  if (!kw) { showError('请输入关键词'); return; }
+  try {
+    showToast('正在搜索抖音: ' + kw, 'info');
+    const r = await apiPost('/douyin/search', { keyword: kw });
+    if (r.success) {
+      showToast('搜索任务已启动，请在操作日志中查看进度', 'info');
+      setTimeout(() => loadVideos(), 8000);
+      setTimeout(() => loadVideos(), 15000);
+    } else {
+      showError(r.message || '搜索失败');
+    }
+  } catch(e) { apiError(e); }
+}
 // ============ Videos ============
 let videoPage = 1;
 let videoPageSize = 10;
@@ -2732,6 +2848,273 @@ function onPageSizeChange(containerId, val) {
 // ============ Xiaohongshu ============
 let _xhsLoginInProgress = false;
 
+// ========================
+// 多媒体账号管理（social-auto-upload）
+// ========================
+const SAU_PLATFORM = { douyin: 3, xiaohongshu: 1 };
+let sauAccounts = [], sauActiveTab = 'all', sauSSEConnecting = false;
+
+async function sauFetchAccounts() {
+  try {
+    // 立即显示加载中
+    sauRenderTable();
+    const all = await apiGet('/sau/accounts');
+    sauAccounts = (all.data || []).map(a => ({
+      id: a[0], type: a[1], filePath: a[2], name: a[3], status: a[4],
+      platform: a[1] === 3 ? 'douyin' : a[1] === 1 ? 'xiaohongshu' : 'unknown',
+      platformLabel: a[1] === 3 ? '抖音' : a[1] === 1 ? '小红书' : '其他',
+    }));
+  } catch(e) { sauAccounts = []; }
+  sauRenderTable();
+}
+
+function sauRenderTable() {
+  const kw = (document.getElementById('sauSearchInput')?.value || '').toLowerCase();
+  let list = sauAccounts;
+  if (sauActiveTab !== 'all') list = list.filter(a => a.platform === sauActiveTab);
+  if (kw) list = list.filter(a => a.name.toLowerCase().includes(kw));
+
+  const tbody = document.getElementById('sauAccountTbody');
+  if (list.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:40px">暂无账号</td></tr>';
+    return;
+  }
+  tbody.innerHTML = list.map(a => {
+    const avatarBg = ['#ff6b6b','#4ecdc4','#ffd93d','#6c5ce7','#a8e6cf','#ff8a5c'][a.id % 6];
+    const avatarCh = (a.name || '?')[0].toUpperCase();
+    const statusCls = a.status === 1 ? 'sau-tag-success' : a.status === -1 ? 'sau-tag-info' : 'sau-tag-danger';
+    const statusText = a.status === 1 ? '正常' : a.status === -1 ? '验证中' : '异常';
+    const platTag = a.platform === 'douyin' ? 'sau-tag-douyin' : 'sau-tag-xhs';
+    return `<tr>
+      <td><div class="sau-avatar" style="background:${avatarBg};font-size:14px">${avatarCh}</div></td>
+      <td><strong>${escHtml(a.name)}</strong></td>
+      <td><span class="sau-tag ${platTag}">${a.platformLabel}</span></td>
+      <td><span class="sau-tag ${statusCls}">${statusText}</span></td>
+      <td>
+        ${a.status !== 1 ? `<button class="btn btn-accent btn-xs me-1" onclick="sauRelogin(${a.id})" title="重新扫码登录">🔄</button>` : ''}
+        <button class="btn btn-outline-danger btn-xs" onclick="sauDeleteAccount(${a.id})" title="删除">🗑</button>
+      </td></tr>`;
+  }).join('');
+}
+
+function sauSwitchTab(tab, el) {
+  document.querySelectorAll('.sau-tab').forEach(b => b.classList.toggle('active', b === el));
+  sauActiveTab = tab;
+  sauRenderTable();
+}
+
+async function sauRefreshAccounts() {
+  const btn = document.getElementById('sauRefreshBtn');
+  btn.disabled = true; btn.innerHTML = '<i class="bi bi-arrow-repeat rotating-icon me-1"></i> 刷新中...';
+  await sauFetchAccounts();
+  btn.disabled = false; btn.innerHTML = '<i class="bi bi-arrow-repeat me-1"></i> 刷新';
+}
+
+async function sauDeleteAccount(id) {
+  if (!confirm('确认删除该账号？')) return;
+  try {
+    const r = await apiDelete('/sau/account/' + id);
+    showToast(r.success ? '已删除' : (r.message || '删除失败'), r.success ? 'success' : 'error');
+    sauFetchAccounts();
+  } catch(e) { showToast('删除失败: ' + e.message, 'error'); }
+}
+
+/** 异常账号一键重新登录：删除旧账号 → 打开添加对话框 → 自动触发扫码登录 */
+async function sauRelogin(id) {
+  const acc = sauAccounts.find(a => a.id === id);
+  if (!acc) { showToast('账号不存在', 'warning'); return; }
+  if (!confirm(`将删除账号「${acc.name}」并重新扫码登录，确认继续？`)) return;
+  try {
+    const r = await apiDelete('/sau/account/' + id);
+    if (!r.success) { showToast(r.message || '删除旧账号失败', 'error'); return; }
+    showToast('旧账号已删除，正在准备扫码登录...', 'info');
+    // 重置 SSE 连接状态，防止上一次登录卡死阻塞对话框
+    sauSSEConnecting = false;
+    // 打开添加账号对话框，预设平台和账号名（在 sauShowAddDialog 之后再设置，确保不被默认逻辑覆盖）
+    sauShowAddDialog();
+    document.getElementById('sauAddPlatform').value = acc.platform === 'douyin' ? 'douyin' : 'xiaohongshu';
+    document.getElementById('sauAddName').value = acc.name;
+    document.getElementById('sauQRLoadingMsg').textContent = '正在连接登录服务，请稍候...';
+    // 自动触发扫码登录
+    setTimeout(() => sauStartLogin(), 300);
+  } catch(e) { showToast('重新登录失败: ' + e.message, 'error'); }
+}
+
+function sauShowAddDialog() {
+  document.getElementById('sauAddModal').style.display = 'flex';
+  document.getElementById('sauQRContainer').style.display = 'none';
+  // 根据当前激活的 Tab 设置默认平台
+  const sel = document.getElementById('sauAddPlatform');
+  if (sauActiveTab === 'douyin') sel.value = 'douyin';
+  else if (sauActiveTab === 'xiaohongshu') sel.value = 'xiaohongshu';
+}
+
+function sauCloseAddDialog() {
+  if (sauSSEConnecting) { showToast('登录进行中，请等待完成', 'warning'); return; }
+  document.getElementById('sauAddModal').style.display = 'none';
+}
+
+async function sauStartLogin() {
+  const plat = document.getElementById('sauAddPlatform').value;
+  const name = document.getElementById('sauAddName').value.trim();
+  if (!name) { showToast('请输入账号名称', 'warning'); return; }
+
+  // 显示二维码区域
+  document.getElementById('sauQRContainer').style.display = 'block';
+  document.getElementById('sauQRLoading').style.display = 'block';
+  document.getElementById('sauQRImg').style.display = 'none';
+  document.getElementById('sauQRSuccess').style.display = 'none';
+  document.getElementById('sauQRFail').style.display = 'none';
+  document.getElementById('sauQRFailMsg').textContent = '添加失败';
+  document.getElementById('sauAddConfirmBtn').disabled = true;
+  sauSSEConnecting = true;
+
+  const pt = SAU_PLATFORM[plat];
+  const src = new EventSource(`http://127.0.0.1:5409/login?type=${pt}&id=${encodeURIComponent(name)}`);
+  // 15 秒未收到任何消息 → 提示登录服务连接失败（如 SAU 未启动/账号名冲突）
+  let received = false;
+  const tmo = setTimeout(() => {
+    if (!received) {
+      document.getElementById('sauQRLoading').style.display = 'none';
+      document.getElementById('sauQRImg').style.display = 'none';
+      document.getElementById('sauQRFail').style.display = 'block';
+      document.getElementById('sauQRFailMsg').textContent = '无法获取二维码，请确认 social-auto-upload 服务已启动（端口 5409），然后重试';
+      src.close(); sauSSEConnecting = false;
+      document.getElementById('sauAddConfirmBtn').disabled = false;
+    }
+  }, 15000);
+  src.onmessage = (e) => {
+    received = true;
+    clearTimeout(tmo);
+    const d = e.data;
+    if (d.length > 100 || d.startsWith('data:image') || d.startsWith('iVBOR')) {
+      // 二维码图片
+      document.getElementById('sauQRLoading').style.display = 'none';
+      const img = document.getElementById('sauQRImg');
+      img.src = d.startsWith('data:image') ? d : 'data:image/png;base64,' + d;
+      img.style.display = 'block';
+    } else if (d === '200') {
+      document.getElementById('sauQRLoading').style.display = 'none';
+      document.getElementById('sauQRImg').style.display = 'none';
+      document.getElementById('sauQRSuccess').style.display = 'block';
+      src.close(); sauSSEConnecting = false;
+      // 自动关联新账号到当前用户（后端按平台自动匹配最新账号，避免"猜ID"失败）
+      setTimeout(async () => {
+        let linked = false;
+        try {
+          const r = await apiPost('/sau/accounts/link', { platform: plat });
+          linked = !!r.success;
+        } catch(e) { console.warn('[sau] 自动关联失败:', e.message); }
+        sauCloseAddDialog();
+        sauRefreshAccounts();
+        if (linked) showToast('账号绑定成功', 'success');
+        else showToast('扫码成功，但账号绑定失败，请稍后刷新列表查看', 'warning');
+      }, 1500);
+    } else if (d === '500') {
+      document.getElementById('sauQRLoading').style.display = 'none';
+      document.getElementById('sauQRImg').style.display = 'none';
+      document.getElementById('sauQRFail').style.display = 'block';
+      src.close(); sauSSEConnecting = false;
+      document.getElementById('sauAddConfirmBtn').disabled = false;
+    }
+  };
+  src.onerror = () => {
+    clearTimeout(tmo);
+    if (!sauSSEConnecting) src.close();
+  };
+}
+
+// ========================
+// 发布中心
+// ========================
+let pubFilterPlatform = 'all', pubPage = 1, pubTotalPages = 1;
+
+function publishFilterTab(platform, el) {
+  document.querySelectorAll('#page-publish .sau-tab').forEach(b => b.classList.toggle('active', b === el));
+  pubFilterPlatform = platform;
+  pubPage = 1;
+  publishLoad();
+}
+
+async function publishLoad() {
+  const container = document.getElementById('publishListContainer');
+  container.innerHTML = '<div class="text-center py-4" style="color:var(--text-muted);">加载中...</div>';
+  try {
+    let url = `/published?page=${pubPage}&limit=10`;
+    if (pubFilterPlatform !== 'all') url += `&platform=${pubFilterPlatform}`;
+    const r = await apiGet(url);
+    if (!r.success || !r.data || r.data.length === 0) {
+      container.innerHTML = '<div class="glass-card p-4 text-center" style="color:var(--text-muted);">暂无已发布内容</div>';
+      document.getElementById('publishPagination').innerHTML = '';
+      return;
+    }
+    pubTotalPages = Math.ceil(r.total / r.limit) || 1;
+    const platLabel = { xiaohongshu: '小红书', douyin: '抖音' };
+    const platIcon = { xiaohongshu: 'bi-bookmark-heart', douyin: 'bi-tiktok' };
+    container.innerHTML = r.data.map(p => {
+      const platCls = p.published_platform === 'douyin' ? 'sau-tag-douyin' : 'sau-tag-xhs';
+      const imgHtml = p.image_url
+        ? `<img src="${escHtml(p.image_url)}" style="width:80px;height:80px;object-fit:cover;border-radius:8px" onerror="this.style.display='none'">`
+        : '<div style="width:80px;height:80px;background:rgba(255,255,255,0.04);border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:24px">📄</div>';
+      const clickable = p.published_url ? `window.open('${escHtml(p.published_url)}','_blank')` : `publishViewDetail(${p.id})`;
+      return `<div class="glass-card mb-2" style="display:flex;gap:12px;align-items:center;cursor:pointer" onclick="${clickable}">
+        ${imgHtml}
+        <div style="flex:1;min-width:0">
+          <div style="font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(p.title || '(无标题)')}</div>
+          <div style="font-size:12px;color:var(--text-muted);line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin:4px 0">${escHtml((p.content || '').substring(0, 100))}</div>
+          <div style="display:flex;align-items:center;gap:8px;font-size:11px;color:var(--text-muted)">
+            <span class="sau-tag ${platCls}"><i class="bi ${platIcon[p.published_platform] || 'bi-globe'}"></i> ${platLabel[p.published_platform] || p.published_platform}</span>
+            <span>${new Date(p.updated_at).toLocaleDateString()}</span>
+            ${p.published_url ? '<span style="color:var(--accent)"><i class="bi bi-box-arrow-up-right"></i> 跳转</span>' : ''}
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+    renderPublishPagination();
+  } catch(e) {
+    container.innerHTML = '<div class="glass-card p-4 text-center" style="color:var(--danger);">加载失败: ' + escHtml(e.message || String(e)) + '</div>';
+  }
+}
+
+function renderPublishPagination() {
+  const pg = document.getElementById('publishPagination');
+  if (pubTotalPages <= 1) { pg.innerHTML = ''; return; }
+  let h = '';
+  for (let i = 1; i <= pubTotalPages; i++) {
+    h += `<button class="btn btn-sm ${i === pubPage ? 'btn-accent' : 'btn-outline'} mx-1" onclick="publishGoPage(${i})">${i}</button>`;
+  }
+  pg.innerHTML = h;
+}
+
+function publishGoPage(p) { pubPage = p; publishLoad(); window.scrollTo(0, 0); }
+
+function publishViewDetail(id) {
+  // 从列表中找到对应的完整数据
+  apiGet('/published?limit=100').then(r => {
+    const p = (r.data || []).find(x => x.id === id);
+    if (!p) { showToast('未找到帖子', 'error'); return; }
+    const platLabel = { xiaohongshu: '小红书', douyin: '抖音' };
+    const platCls = p.published_platform === 'douyin' ? 'sau-tag-douyin' : 'sau-tag-xhs';
+    document.getElementById('pubDetailTitle').textContent = p.title || '(无标题)';
+    document.getElementById('pubDetailContent').innerHTML = (p.content || '').replace(/\n/g, '<br>');
+    document.getElementById('pubDetailPlatform').innerHTML = `<span class="sau-tag ${platCls}">${platLabel[p.published_platform] || '小红书'}</span>`;
+    document.getElementById('pubDetailDate').textContent = new Date(p.updated_at).toLocaleString();
+    const imgEl = document.getElementById('pubDetailImg');
+    if (p.image_url) { imgEl.src = p.image_url; imgEl.style.display = 'block'; }
+    else { imgEl.style.display = 'none'; }
+    const linkEl = document.getElementById('pubDetailLink');
+    if (p.published_url) { linkEl.href = p.published_url; linkEl.style.display = 'inline-block'; }
+    else { linkEl.style.display = 'none'; }
+    document.getElementById('pubDetailModal').style.display = 'flex';
+  }).catch(e => showToast('加载失败: ' + e.message, 'error'));
+}
+
+// 页面切换时刷新（合并到下方的 switchPage 覆盖里）
+// 旧的 origSwitchPage 重复定义已删除
+
+// 进入多媒体账号页时自动加载
+setTimeout(() => { if (!document.getElementById('page-account').classList.contains('d-none')) { sauFetchAccounts(); puppeteerCheckStatus(); } }, 100);
+
 async function xhsLogin() {
   if (_xhsLoginInProgress) { showToast('登录已在执行中，请稍候...', 'warning'); return; }
   _xhsLoginInProgress = true;
@@ -2765,29 +3148,14 @@ async function xhsCheckStatus() {
     let html = '<span class="status-dot offline"></span><span>未登录</span>';
     if (loggedIn) {
       const acct = r.account;
-      let lsCount = 0;
-      try { const ls = JSON.parse(acct.local_storage || '{}'); lsCount = Object.keys(ls).length; } catch(e) {}
-      // 指纹摘要
-      let fpInfo = '';
-      if (acct.fingerprint) {
-        try {
-          const fp = JSON.parse(acct.fingerprint);
-          fpInfo = '<span style="color:var(--success);" title="指纹已采集">✓</span> ';
-          fpInfo += '指纹: ' + (fp.webgl?.renderer || '无').substring(0, 20);
-          if (fp.collectedAt) fpInfo += ' (' + new Date(fp.collectedAt).toLocaleDateString() + ')';
-        } catch(e) { fpInfo = '<span style="color:var(--warning);">⚠ 指纹数据异常</span>'; }
-      } else {
-        fpInfo = '<span style="color:var(--text-muted);">⚠ 未采集指纹</span>';
-      }
       html = '<span class="status-dot online"></span><strong>' + escHtml(acct.nickname) + '</strong>' +
-        '<span style="color:var(--success);font-size:13px;">已登录</span>' +
+        '<span style="color:var(--success);font-size:13px;">已登录 (social-auto-upload)</span>' +
         ' <button class="btn btn-sm btn-outline-danger ms-2" onclick="xhsLogout()" title="退出小红书登录"><i class="bi bi-box-arrow-left"></i></button>' +
         '<div style="font-size:11px;color:var(--text-muted);margin-top:2px;">' +
-        'localStorage: ' + lsCount + ' 项 | ' + fpInfo +
-        (acct.last_url ? ' | ' + escHtml(acct.last_url).replace(/https?:\/\//, '').substring(0, 30) : '') +
+        '账号ID: ' + acct.id + ' | SAU文件: ' + (acct.filePath || '').substring(0, 20) +
         '</div>';
     }
-    const xhsStatusEls = ['dashboardXhsStatus', 'xhsLoginStatus', 'accountXhsStatus'];
+    const xhsStatusEls = []; // 已移至多媒体账号管理
     xhsStatusEls.forEach(id => {
       const el = document.getElementById(id);
       if (el) el.innerHTML = html;
@@ -2815,6 +3183,133 @@ async function xhsLogout() {
   } catch(e) { apiError(e); }
 }
 
+// ========================
+// Puppeteer 浏览器登录（抖音/小红书）
+// ========================
+
+/** Puppeteer 登录状态轮询标志 */
+let _puppeteerDyPolling = false;
+let _puppeteerXhsPolling = false;
+
+/** 打开 Puppeteer 浏览器登录指定平台 */
+async function puppeteerLogin(platform) {
+  const label = platform === 'douyin' ? '抖音' : '小红书';
+  const btn = document.getElementById(platform === 'douyin' ? 'puppeteerDyLoginBtn' : 'puppeteerXhsLoginBtn');
+  const statusEl = document.getElementById(platform === 'douyin' ? 'puppeteerDyStatus' : 'puppeteerXhsStatus');
+
+  if (btn.disabled) { showToast('登录已在执行中，请稍候...', 'warning'); return; }
+  btn.disabled = true;
+  btn.innerHTML = '<i class="bi bi-arrow-repeat rotating-icon me-1"></i> 打开浏览器...';
+
+  try {
+    // 先检查 Puppeteer 浏览器是否启动
+    const browserStatus = await apiGet('/puppeteer/status');
+    if (!browserStatus.browserRunning) {
+      showToast('正在启动 Puppeteer 浏览器...', 'info');
+    }
+
+    const r = await apiPost(`/puppeteer/${platform}/login`);
+    if (r.success) {
+      if (r.loggedIn) {
+        statusEl.innerHTML = `<span class="status-dot online"></span> <strong>${escHtml(r.nickname || label)}</strong> <span style="color:var(--success);font-size:12px">已登录</span>`;
+        showToast(`${label}已登录`, 'success');
+        btn.style.display = 'none';
+        document.getElementById(platform === 'douyin' ? 'puppeteerDyLogoutBtn' : 'puppeteerXhsLogoutBtn').style.display = '';
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-box-arrow-in-right me-1"></i> 登录' + label;
+        return;
+      }
+
+      showToast(`请在打开的 Puppeteer 浏览器中完成${label}登录`, 'info');
+      statusEl.innerHTML = '<span class="status-dot" style="background:var(--warning)"></span> <span style="color:var(--warning);font-size:12px">等待扫码登录...</span>';
+
+      // 开始轮询登录状态
+      const pollingFlag = platform === 'douyin' ? '_puppeteerDyPolling' : '_puppeteerXhsPolling';
+      window[pollingFlag] = true;
+      let attempts = 0;
+
+      const iv = setInterval(async () => {
+        attempts++;
+        try {
+          const s = await apiGet(`/puppeteer/${platform}/status`);
+          if (s.loggedIn) {
+            clearInterval(iv);
+            window[pollingFlag] = false;
+            const nickname = s.nickname || label;
+            statusEl.innerHTML = `<span class="status-dot online"></span> <strong>${escHtml(nickname)}</strong> <span style="color:var(--success);font-size:12px">已登录</span>`;
+            showToast(`${label}登录成功！`, 'success');
+            btn.style.display = 'none';
+            document.getElementById(platform === 'douyin' ? 'puppeteerDyLogoutBtn' : 'puppeteerXhsLogoutBtn').style.display = '';
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-box-arrow-in-right me-1"></i> 登录' + label;
+          } else if (attempts > 60) {
+            clearInterval(iv);
+            window[pollingFlag] = false;
+            statusEl.innerHTML = '<span class="status-dot offline"></span> <span style="color:var(--danger);font-size:12px">登录超时</span>';
+            showToast('登录超时，请重试', 'error');
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-box-arrow-in-right me-1"></i> 登录' + label;
+          }
+        } catch(e) { /* retry */ }
+      }, 5000);
+    } else {
+      showToast(r.message || '登录失败', 'error');
+      btn.disabled = false;
+      btn.innerHTML = '<i class="bi bi-box-arrow-in-right me-1"></i> 登录' + label;
+    }
+  } catch(e) {
+    showToast('登录请求失败: ' + e.message, 'error');
+    btn.disabled = false;
+    btn.innerHTML = '<i class="bi bi-box-arrow-in-right me-1"></i> 登录' + label;
+  }
+}
+
+/** Puppeteer 退出登录 */
+async function puppeteerLogout(platform) {
+  const label = platform === 'douyin' ? '抖音' : '小红书';
+  if (!confirm(`确认退出 Puppeteer ${label}登录？`)) return;
+
+  try {
+    const r = await apiPost(`/puppeteer/${platform}/logout`);
+    if (r.success) {
+      showToast(`${label}(Puppeteer)已退出登录`, 'success');
+      const statusEl = document.getElementById(platform === 'douyin' ? 'puppeteerDyStatus' : 'puppeteerXhsStatus');
+      statusEl.innerHTML = '<span class="status-dot offline"></span> 未登录';
+
+      document.getElementById(platform === 'douyin' ? 'puppeteerDyLoginBtn' : 'puppeteerXhsLoginBtn').style.display = '';
+      document.getElementById(platform === 'douyin' ? 'puppeteerDyLogoutBtn' : 'puppeteerXhsLogoutBtn').style.display = 'none';
+    } else {
+      showToast(r.message || '退出失败', 'error');
+    }
+  } catch(e) {
+    showToast('退出失败: ' + e.message, 'error');
+  }
+}
+
+/** 检查 Puppeteer 登录状态（页面加载时调用） */
+async function puppeteerCheckStatus() {
+  for (const platform of ['douyin', 'xiaohongshu']) {
+    try {
+      const r = await apiGet(`/puppeteer/${platform}/status`);
+      const loggedIn = r.loggedIn;
+      const statusEl = document.getElementById(platform === 'douyin' ? 'puppeteerDyStatus' : 'puppeteerXhsStatus');
+      const loginBtn = document.getElementById(platform === 'douyin' ? 'puppeteerDyLoginBtn' : 'puppeteerXhsLoginBtn');
+      const logoutBtn = document.getElementById(platform === 'douyin' ? 'puppeteerDyLogoutBtn' : 'puppeteerXhsLogoutBtn');
+
+      if (loggedIn) {
+        const nickname = r.nickname || (platform === 'douyin' ? '抖音用户' : '小红书用户');
+        statusEl.innerHTML = `<span class="status-dot online"></span> <strong>${escHtml(nickname)}</strong> <span style="color:var(--success);font-size:12px">已登录</span>`;
+        loginBtn.style.display = 'none';
+        logoutBtn.style.display = '';
+      } else {
+        statusEl.innerHTML = '<span class="status-dot offline"></span> 未登录';
+        loginBtn.style.display = '';
+        logoutBtn.style.display = 'none';
+      }
+    } catch(e) { /* ignore if puppeteer not launched yet */ }
+  }
+}
+
 /** 加载系统关键词到小红书搜索下拉框 */
 async function loadXhsKeywords() {
   try {
@@ -2833,27 +3328,25 @@ async function loadXhsKeywords() {
   } catch(e) { /* ignore */ }
 }
 
-/** 从下拉框选择关键词搜索 */
-function xhsSearchWithKw(kw) {
-  if (!kw) { showError('请先选择关键词'); return; }
-  doXhsSearch(kw);
-}
-
-/** 搜索关键词（从下拉框或选中关键词） */
 async function xhsSearch() {
-  const sel = document.getElementById('xhsKeywordSelect');
-  const kw = sel ? sel.value : '';
-  if (!kw) { showError('请先选择系统关键词'); return; }
+  let kw = document.getElementById('xhsCustomKeyword').value.trim();
+  if (!kw) kw = document.getElementById('xhsKeywordSelect').value;
+  if (!kw) { showError('请输入或选择关键词'); return; }
   doXhsSearch(kw);
 }
 
-/** 执行小红书搜索 */
+/** 执行小红书搜索（异步，SAU 后台签名需等待 5-15 秒） */
 async function doXhsSearch(keyword) {
   try {
-    showToast('正在搜索小红书: ' + keyword, 'info');
+    showToast('正在搜索小红书: ' + keyword + '（约5-15秒）', 'info');
     const r = await apiPost('/xhs/search', { keyword });
-    if (r.success) {
-      showToast('搜索任务已启动，请在操作日志中查看进度');
+    if (r.code === 200) {
+      showToast('搜索任务已启动，正在获取结果...', 'info');
+      setTimeout(() => xhsLoadPosts(), 8000);
+      setTimeout(() => xhsLoadPosts(), 15000);
+      setTimeout(() => xhsLoadPosts(), 25000);
+    } else {
+      showError(r.msg || '搜索失败');
     }
   } catch(e) { apiError(e); }
 }
@@ -2893,14 +3386,13 @@ async function xhsLoadPosts() {
           '<td>' + (p.comment_count || 0) + '</td>' +
           '<td>' +
             ((p.images && p.images !== '[]')
-              ? '<button class="btn-icon" onclick="xhsViewImages(\'' + p.post_id + '\')" title="查看图片"><i class="bi bi-images"></i></button> '
+              ? '<button class="btn-icon" onclick="xhsViewImages(\'' + p.post_id + '\')" title="查看图片" style="color:var(--accent);border-color:rgba(244,63,94,0.4)"><i class="bi bi-images"></i></button> '
               : '<button class="btn-icon" onclick="xhsFetchDetail(\'' + p.post_id + '\')" title="获取图片"><i class="bi bi-image"></i></button> '
             ) +
             ((p.saved_comment_count || 0) > 0
               ? '<button class="btn-icon" onclick="xhsViewComments(\'' + p.post_id + '\')" title="查看评论(' + p.saved_comment_count + '条)" style="color:var(--accent2);border-color:rgba(99,102,241,0.3)"><i class="bi bi-chat-dots-fill"></i></button> '
               : '<button class="btn-icon" onclick="xhsFetchDetail(\'' + p.post_id + '\')" title="获取评论"><i class="bi bi-chat-dots"></i></button> '
             ) +
-            '<button class="btn-icon" onclick="xhsFetchDetail(\'' + p.post_id + '\')" title="获取详情"><i class="bi bi-arrow-down-circle"></i></button> ' +
             '<button class="btn-icon" onclick="xhsShowComment(\'' + p.post_id + '\')" title="模拟评论"><i class="bi bi-reply"></i></button> ' +
             '<a href="' + p.post_url + '" target="_blank" class="btn-icon"><i class="bi bi-box-arrow-up-right"></i></a>' +
           '</td>' +
@@ -2997,7 +3489,7 @@ async function mapSearch(source) {
 
 async function clearAmapData() {
   if (!confirm('确认清除所有高德地图的测试数据？')) return;
-  try { const r = await fetch('/api/map/merchants?source=amap', { method: 'DELETE' }); const data = await r.json(); showToast(data.message || '已清除'); mapLoadMerchants(); } catch(e) { apiError(e); }
+  try { const r = await apiDelete('/map/merchants?source=amap'); showToast(r.message || '已清除'); mapLoadMerchants(); } catch(e) { apiError(e); }
 }
 
 async function mapLoadMerchants() {
@@ -3068,7 +3560,11 @@ async function refreshGenQueue() {
       const sb = { 'pending':'<span class="badge badge-accent">排队中</span>', 'running':'<span class="badge badge-info"><span class="spinner-border spinner-border-sm me-1"></span>生成中</span>', 'done':'<span class="badge badge-success">已完成</span>', 'failed':'<span class="badge badge-danger">失败</span>' }[t.status] || '<span class="badge badge-accent">'+t.status+'</span>';
       const ti = t.type === 'image' ? '<i class="bi bi-image" style="color:var(--accent)"></i>' : '<i class="bi bi-film" style="color:var(--accent2)"></i>';
       let actions = '';
-      if (t.status === 'done' && t.resultUrl) actions = '<button class="btn-icon" onclick="showGenResult(\'' + t.id + '\')" title="查看"><i class="bi bi-eye"></i></button> <a href="' + escHtml(t.resultUrl) + '" target="_blank" download="ai_' + t.type + '_' + t.id + '.' + (t.type==='image'?'png':'mp4') + '" class="btn-icon" title="下载"><i class="bi bi-download"></i></a>';
+      if (t.status === 'done' && t.resultUrl) {
+        actions = '<button class="btn-icon" onclick="showGenResult(\'' + t.id + '\')" title="查看"><i class="bi bi-eye"></i></button> <a href="' + escHtml(t.resultUrl) + '" target="_blank" download="ai_' + t.type + '_' + t.id + '.' + (t.type==='image'?'png':'mp4') + '" class="btn-icon" title="下载"><i class="bi bi-download"></i></a>';
+        // 视频任务增加"发布到抖音"按钮
+        if (t.type === 'video') actions += ' <button class="btn-icon" onclick="publishDouyin(\'' + t.id + '\', this)" title="发布到抖音" style="color:#69f0ae;border-color:rgba(105,240,174,0.3)"><i class="bi bi-camera-video-fill"></i></button>';
+      }
       else if (t.status === 'failed' && t.error) actions = '<small style="color:var(--danger)">' + escHtml(t.error).substring(0, 50) + '</small>';
       return '<div class="d-flex align-items-center gap-2 p-2" style="border-bottom:1px solid var(--border)">' + ti +
         '<small style="color:var(--text-muted);min-width:70px">' + new Date(t.createdAt).toLocaleTimeString() + '</small>' +
@@ -3079,6 +3575,41 @@ async function refreshGenQueue() {
   const hasPending = document.querySelector('#genQueueBody .badge.badge-accent, #genQueueBody .badge.badge-info');
   if (genPollTimer) clearTimeout(genPollTimer);
   if (hasPending) genPollTimer = setTimeout(refreshGenQueue, 3000);
+}
+
+// 发布生成的视频到抖音（先弹窗录入标题/描述）
+let publishDyTaskId = null;
+function publishDouyin(taskId) {
+  publishDyTaskId = taskId;
+  document.getElementById('publishDyTitle').value = '';
+  document.getElementById('publishDyDesc').value = '';
+  document.getElementById('publishDyModal').style.display = 'flex';
+}
+
+// 确认发布到抖音（通过 SAU）
+async function doPublishDouyin() {
+  const title = document.getElementById('publishDyTitle').value.trim();
+  const desc = document.getElementById('publishDyDesc').value.trim();
+  if (!title) { showError('请输入标题'); return; }
+  const taskId = publishDyTaskId;
+  if (!taskId) { showError('任务ID无效'); return; }
+  const btn = document.querySelector('#publishDyModal .btn-accent');
+  const orig = btn ? btn.innerHTML : '';
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> 发布中...'; }
+  try {
+    // 用 apiPost（自动带认证 token），避免 authMiddleware 401"未登录"
+    const data = await apiPost('/gen/publish-douyin/' + taskId, { title: title, desc: desc });
+    if (data.success) {
+      document.getElementById('publishDyModal').style.display = 'none';
+      showToast('✅ 已发布到抖音', 'success');
+    } else {
+      showError(data.message || '发布失败');
+    }
+  } catch (e) {
+    showError('发布失败：' + (e.message || '网络错误'));
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = orig; }
+  }
 }
 
 function showGenResult(taskId) {
@@ -3100,6 +3631,7 @@ const origSwitchPage = switchPage;
 window.switchPage = function(page) {
   if (typeof origSwitchPage === 'function') origSwitchPage(page);
   if (page === 'aicreate') { if (genPollTimer) clearTimeout(genPollTimer); refreshGenQueue(); loadGeneratedPosts(); }
+  if (page === 'account') { sauFetchAccounts(); puppeteerCheckStatus(); }
 };
 
 // ============ AI 生成帖子 ============
@@ -3397,7 +3929,7 @@ async function simulateScanLogin() {
 
 async function unbindWechat(id) {
   if (!confirm('确认解绑该微信账号？')) return;
-  try { await fetch('/api/wechat/accounts/' + id, { method: 'DELETE' }); showToast('已解绑'); loadWechatAccounts(); } catch(e) { apiError(e); }
+  try { await apiDelete('/wechat/accounts/' + id); showToast('已解绑'); loadWechatAccounts(); } catch(e) { apiError(e); }
 }
 
 // ============ AI Onboard ============
