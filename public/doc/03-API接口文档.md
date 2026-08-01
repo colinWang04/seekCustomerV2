@@ -841,42 +841,14 @@ GET /api/gen/queue
 
 ---
 
-## 15. 微信验证
+## 15. 微信配置（AI 自动回复）
 
-### 15.1 微信账号列表
+基于 pyweixin 操作本机微信 PC 客户端，实现指定用户+关键词的 AI 自动回复。
 
-```
-GET /api/wechat/accounts
-```
-
-### 15.2 绑定微信账号
+### 15.1 获取自动回复配置
 
 ```
-POST /api/wechat/accounts
-```
-
-| 参数 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| nickname | string | 是 | 账号昵称 |
-
-### 15.3 生成扫码二维码
-
-```
-GET /api/wechat/qrcode
-```
-
-**响应示例：**
-```json
-{
-  "success": true,
-  "data": { "uuid": "xxx-xxx-xxx", "qrcode_url": "..." }
-}
-```
-
-### 15.4 查询扫码状态
-
-```
-GET /api/wechat/qrcode/:uuid
+GET /api/wechat-auto/config
 ```
 
 **响应示例：**
@@ -884,53 +856,93 @@ GET /api/wechat/qrcode/:uuid
 {
   "success": true,
   "data": {
-    "status": "scanned",
-    "nickname": "微信用户"
+    "id": 1, "user_id": 1,
+    "target_friends": ["@亚"],
+    "keywords": [],
+    "prompt": "",
+    "duration": "10min",
+    "chat_only": true,
+    "enabled": true,
+    "llmConfigured": true
   }
 }
 ```
 
-状态：`pending` / `scanned` / `confirmed` / `expired`
+每个登录账号**最多一条配置**（`ensureSingleConfig` 保证）。
 
-### 15.5 模拟扫码（测试用）
-
-```
-POST /api/wechat/qrcode/scan/:uuid
-```
-
-### 15.6 解绑微信
+### 15.2 保存自动回复配置
 
 ```
-DELETE /api/wechat/accounts/:id
-```
-
-### 15.7 验证商户手机号
-
-```
-POST /api/wechat/verify/:merchantId
-```
-
-### 15.8 发送好友请求
-
-```
-POST /api/wechat/request/:merchantId
+POST /api/wechat-auto/config
 ```
 
 | 参数 | 类型 | 必填 | 说明 |
 |------|------|------|------|
-| account_id | number | 是 | 使用的微信账号 ID |
-| message | string | 否 | 好友申请附言 |
+| target_friends | array | 否 | 指定监听用户名单 |
+| keywords | array | 否 | 触发关键词（空则全部） |
+| duration | string | 否 | 监听时长: 5min/10min/30min/1h |
+| prompt | string | 否 | AI 提示词 |
+| enabled | boolean | 否 | 启用开关 |
 
-### 15.9 好友请求记录
+### 15.3 启动监听
 
 ```
-GET /api/wechat/requests
+POST /api/wechat-auto/start
+```
+
+启动 Python 监听脚本（`wx_auto_listener.py`，pyweixin 操作微信）。前置条件：已开启自动回复、已配置指定用户、LLM 已配置。
+
+### 15.4 停止监听
+
+```
+POST /api/wechat-auto/stop
+```
+
+### 15.5 监听状态
+
+```
+GET /api/wechat-auto/status
+```
+
+**响应示例：** `{ "success": true, "running": false, "enabled": true }`
+
+### 15.6 消息记录
+
+```
+GET /api/wechat-auto/messages?limit=100
+```
+
+**响应示例：**
+```json
+{ "success": true, "data": [
+  { "id": 1, "friend": "@亚", "content": "你好", "reply": "你好呀~", "triggered": 1, "ai_reply": 1, "created_at": "..." }
+]}
+```
+
+---
+
+## 16. AI 创作发布（发布到抖音）
+
+### 16.1 发布生成视频到抖音
+
+```
+POST /api/gen/publish-douyin/:taskId
 ```
 
 | 参数 | 类型 | 必填 | 说明 |
 |------|------|------|------|
-| status | string | 否 | 状态筛选 |
-| page | number | 否 | 页码 |
+| title | string | 是 | 抖音发布标题（前端弹窗录入） |
+| desc | string | 否 | 视频描述 |
+
+**流程**：校验任务(video+done) → 找当前用户绑定抖音账号(getMySauAccounts type=3) → 下载视频 → SAU uploadSave → postVideo(type=3) → 写入 generated_posts。
+
+### 16.2 发布中心
+
+```
+GET /api/published
+```
+
+查看已发布帖子（含抖音/小红书链接）。
 
 ---
 
