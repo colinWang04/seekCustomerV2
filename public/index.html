@@ -714,7 +714,7 @@
       <i class="bi bi-send-fill"></i> 发布中心
     </a>
     <a class="nav-item" data-page="wechat" onclick="switchPage('wechat')">
-      <i class="bi bi-wechat"></i> 微信验证
+      <i class="bi bi-wechat"></i> 微信配置
     </a>
     <a class="nav-item" data-page="logs" onclick="switchPage('logs')">
       <i class="bi bi-journal-text"></i> 操作日志
@@ -1161,35 +1161,43 @@
 
   <!-- ============ WeChat Page ============ -->
   <div class="page d-none" id="page-wechat">
-    <div class="page-header"><h2><i class="bi bi-wechat"></i>微信验证</h2></div>
-    <div class="row g-3 mb-3">
-      <div class="col-md-8">
-        <div class="glass-card">
-          <div class="card-title"><i class="bi bi-shop"></i> 待验证商户</div>
-          <div class="mb-2">
-            <select class="form-select form-select-sm" id="wechatStatusFilter" onchange="loadWechatMerchants()" style="width:auto;display:inline-block">
-              <option value="">全部状态</option><option value="unchecked">未验证</option><option value="has_wechat">有微信</option><option value="no_wechat">无微信</option><option value="requested">已请求</option>
-            </select>
-            <button class="btn btn-ghost btn-sm ms-2" onclick="loadWechatMerchants()"><i class="bi bi-arrow-clockwise me-1"></i> 刷新</button>
-          </div>
-          <div class="table-responsive">
-            <table class="table table-dark table-sm">
-              <thead><tr><th>商户</th><th>电话</th><th>微信状态</th><th>操作</th></tr></thead>
-              <tbody id="wechatMerchantBody"></tbody>
-            </table>
-          </div>
-        </div>
+    <div class="page-header"><h2><i class="bi bi-wechat"></i>微信配置</h2></div>
+
+    <!-- ===== AI 自动回复 ===== -->
+    <div class="glass-card mt-3">
+      <div class="card-title">
+        <i class="bi bi-robot" style="color:var(--accent)"></i> AI 自动回复
+        <span class="badge badge-info ms-2" id="wechatAutoStatusBadge">未启动</span>
       </div>
-      <div class="col-md-4">
-        <div class="glass-card">
-          <div class="card-title"><i class="bi bi-person-circle"></i> 已绑定微信号</div>
-          <div id="wechatAccountsBody"><div class="text-center py-3" style="color:var(--text-muted)">暂无绑定</div></div>
-          <hr style="border-color:var(--border)">
-          <button class="btn btn-accent btn-sm w-100" onclick="showBindWechat()"><i class="bi bi-plus-circle me-1"></i> 绑定微信号</button>
+      <div class="row g-3">
+        <div class="col-md-6">
+          <div class="mb-2"><label class="form-label">指定监听用户（微信昵称，逗号分隔）</label>
+            <input type="text" class="form-control" id="waTargetFriends" placeholder="如：张三,李四"></div>
+          <div class="mb-2"><label class="form-label">触发关键词（逗号分隔，留空则全部回复）</label>
+            <input type="text" class="form-control" id="waKeywords" placeholder="如：报价,多少钱,产品"></div>
+          <div class="mb-2"><label class="form-label">监听时长</label>
+            <select class="form-select" id="waDuration">
+              <option value="5min">5 分钟</option><option value="10min">10 分钟</option>
+              <option value="30min">30 分钟</option><option value="1h">1 小时</option>
+            </select></div>
+          <div class="mb-2"><label class="form-label">AI 提示词（可选，留空用默认获客话术）</label>
+            <textarea class="form-control" id="waPrompt" rows="3" placeholder="定制 AI 回复的风格/要求"></textarea></div>
+          <div class="form-check mb-2">
+            <input class="form-check-input" type="checkbox" id="waEnabled">
+            <label class="form-check-label" for="waEnabled">启用自动回复</label>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-accent btn-sm" onclick="saveWechatAuto()"><i class="bi bi-save me-1"></i> 保存配置</button>
+            <button class="btn btn-success btn-sm" onclick="startWechatAuto()"><i class="bi bi-play me-1"></i> 启动监听</button>
+            <button class="btn btn-outline btn-sm" onclick="stopWechatAuto()"><i class="bi bi-stop me-1"></i> 停止</button>
+            <button class="btn btn-ghost btn-sm" onclick="loadWechatAutoMessages()"><i class="bi bi-arrow-clockwise me-1"></i> 刷新记录</button>
+          </div>
         </div>
-        <div class="glass-card mt-3">
-          <div class="card-title"><i class="bi bi-send"></i> 好友请求记录</div>
-          <div id="wechatRequestsBody"><div class="text-center py-2" style="color:var(--text-muted)">暂无记录</div></div>
+        <div class="col-md-6">
+          <div class="card-title" style="font-size:13px"><i class="bi bi-chat-dots"></i> 消息记录</div>
+          <div id="wechatAutoMessagesBody" style="max-height:340px;overflow-y:auto">
+            <div class="text-center py-3" style="color:var(--text-muted)">暂无记录</div>
+          </div>
         </div>
       </div>
     </div>
@@ -3632,6 +3640,7 @@ window.switchPage = function(page) {
   if (typeof origSwitchPage === 'function') origSwitchPage(page);
   if (page === 'aicreate') { if (genPollTimer) clearTimeout(genPollTimer); refreshGenQueue(); loadGeneratedPosts(); }
   if (page === 'account') { sauFetchAccounts(); puppeteerCheckStatus(); }
+  if (page === 'wechat') { loadWechatAuto(); }
 };
 
 // ============ AI 生成帖子 ============
@@ -3842,7 +3851,7 @@ async function loadWechatMerchants() {
       }).join('');
     }
   } catch(e) {}
-  loadWechatAccounts(); loadWechatRequests();
+  loadWechatAccounts(); loadWechatRequests(); loadWechatAuto();
 }
 
 async function loadWechatAccounts() {
@@ -3930,6 +3939,101 @@ async function simulateScanLogin() {
 async function unbindWechat(id) {
   if (!confirm('确认解绑该微信账号？')) return;
   try { await apiDelete('/wechat/accounts/' + id); showToast('已解绑'); loadWechatAccounts(); } catch(e) { apiError(e); }
+}
+
+// ============ 微信 AI 自动回复 ============
+async function loadWechatAuto() {
+  try {
+    const r = await apiGet('/wechat-auto/config');
+    if (r.success && r.data) {
+      const d = r.data;
+      document.getElementById('waTargetFriends').value = (d.target_friends || []).join(',');
+      document.getElementById('waKeywords').value = (d.keywords || []).join(',');
+      document.getElementById('waDuration').value = d.duration || '10min';
+      document.getElementById('waPrompt').value = d.prompt || '';
+      document.getElementById('waEnabled').checked = !!d.enabled;
+      if (!d.llmConfigured) {
+        document.getElementById('wechatAutoStatusBadge').className = 'badge badge-danger ms-2';
+        document.getElementById('wechatAutoStatusBadge').textContent = 'LLM未配置';
+      }
+      loadWechatAutoStatus();
+      loadWechatAutoMessages();
+    }
+  } catch(e) {}
+}
+
+async function loadWechatAutoStatus() {
+  try {
+    const r = await apiGet('/wechat-auto/status');
+    const badge = document.getElementById('wechatAutoStatusBadge');
+    if (r.success && r.running) {
+      badge.className = 'badge badge-success ms-2';
+      badge.textContent = '监听中';
+    } else if (r.enabled) {
+      badge.className = 'badge badge-warning ms-2';
+      badge.textContent = '已启用(未监听)';
+    } else {
+      badge.className = 'badge badge-info ms-2';
+      badge.textContent = '未启动';
+    }
+  } catch(e) {}
+}
+
+async function saveWechatAuto() {
+  const friends = document.getElementById('waTargetFriends').value.split(',').map(s => s.trim()).filter(Boolean);
+  const keywords = document.getElementById('waKeywords').value.split(',').map(s => s.trim()).filter(Boolean);
+  const duration = document.getElementById('waDuration').value;
+  const prompt = document.getElementById('waPrompt').value.trim();
+  const enabled = document.getElementById('waEnabled').checked;
+  try {
+    const r = await apiPost('/wechat-auto/config', { target_friends: friends, keywords: keywords, duration: duration, prompt: prompt, enabled: enabled });
+    if (r.success) { showToast('配置已保存'); loadWechatAutoStatus(); }
+    else showError(r.message || '保存失败');
+  } catch(e) { apiError(e); }
+}
+
+async function startWechatAuto() {
+  // 先保存当前表单配置（勾选"启用"但没点保存时，启动也要读到最新 enabled）
+  const friends = document.getElementById('waTargetFriends').value.split(',').map(s => s.trim()).filter(Boolean);
+  const keywords = document.getElementById('waKeywords').value.split(',').map(s => s.trim()).filter(Boolean);
+  const duration = document.getElementById('waDuration').value;
+  const prompt = document.getElementById('waPrompt').value.trim();
+  const enabled = document.getElementById('waEnabled').checked;
+  try {
+    await apiPost('/wechat-auto/config', { target_friends: friends, keywords: keywords, duration: duration, prompt: prompt, enabled: enabled });
+    const r = await apiPost('/wechat-auto/start', {});
+    if (r.success) { showToast(r.message || '监听已启动'); loadWechatAutoStatus(); }
+    else showError(r.message || '启动失败');
+  } catch(e) { apiError(e); }
+}
+
+async function stopWechatAuto() {
+  try {
+    const r = await apiPost('/wechat-auto/stop', {});
+    showToast(r.message || '已停止'); loadWechatAutoStatus();
+  } catch(e) { apiError(e); }
+}
+
+async function loadWechatAutoMessages() {
+  try {
+    const r = await apiGet('/wechat-auto/messages?limit=100');
+    const body = document.getElementById('wechatAutoMessagesBody');
+    if (!r.success || !r.data || r.data.length === 0) {
+      body.innerHTML = '<div class="text-center py-3" style="color:var(--text-muted)">暂无记录</div>';
+      return;
+    }
+    body.innerHTML = r.data.map(m => {
+      const friend = escHtml(m.friend || '');
+      const content = escHtml(m.content || '');
+      const reply = m.reply ? escHtml(m.reply) : '<span style="color:var(--text-muted)">(未回复)</span>';
+      const trig = m.triggered ? '<span class="badge badge-accent ms-1">命中</span>' : '';
+      return '<div class="mb-2 p-2 rounded" style="background:var(--bg-secondary);border:1px solid var(--border);font-size:12px">' +
+        '<div><strong>' + friend + '</strong> ' + trig + ' <small style="color:var(--text-muted)">' + (m.created_at||'') + '</small></div>' +
+        '<div class="mt-1">📨 <span style="color:var(--text2)">' + content + '</span></div>' +
+        (m.reply ? '<div class="mt-1">💬 <span style="color:var(--accent)">' + reply + '</span></div>' : '') +
+        '</div>';
+    }).join('');
+  } catch(e) {}
 }
 
 // ============ AI Onboard ============

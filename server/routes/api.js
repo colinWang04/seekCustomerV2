@@ -1820,4 +1820,70 @@ router.get('/puppeteer/status', async (req, res) => {
   }
 });
 
+// ========================================
+// 微信 AI 自动回复
+// ========================================
+const wechatAuto = require('../services/wechatAuto');
+
+// 获取自动回复配置
+router.get('/wechat-auto/config', (req, res) => {
+  try {
+    const cfg = wechatAuto.getConfig(getUserId(req));
+    res.json({ success: true, data: cfg });
+  } catch (e) {
+    res.json({ success: false, message: e.message });
+  }
+});
+
+// 保存自动回复配置
+router.post('/wechat-auto/config', (req, res) => {
+  try {
+    const cfg = wechatAuto.saveConfig(getUserId(req), req.body || {});
+    res.json({ success: true, data: cfg });
+  } catch (e) {
+    res.json({ success: false, message: e.message });
+  }
+});
+
+// 启动微信自动回复监听
+router.post('/wechat-auto/start', (req, res) => {
+  try {
+    const result = wechatAuto.startListener(getUserId(req));
+    res.json({ success: result.started, message: result.message, running: result.running });
+  } catch (e) {
+    res.json({ success: false, message: e.message });
+  }
+});
+
+// 停止微信自动回复监听
+router.post('/wechat-auto/stop', (req, res) => {
+  try {
+    const result = wechatAuto.stopListener();
+    res.json({ success: true, ...result });
+  } catch (e) {
+    res.json({ success: false, message: e.message });
+  }
+});
+
+// 微信自动回复监听状态
+router.get('/wechat-auto/status', (req, res) => {
+  try {
+    const cfg = wechatAuto.getConfig(getUserId(req));
+    res.json({ success: true, running: wechatAuto.isRunning(), enabled: cfg.enabled });
+  } catch (e) {
+    res.json({ success: true, running: false, enabled: false });
+  }
+});
+
+// 微信自动回复消息记录
+router.get('/wechat-auto/messages', (req, res) => {
+  try {
+    const limit = parseInt(req.query.limit) || 100;
+    const msgs = wechatAuto.getMessages(getUserId(req), limit);
+    res.json({ success: true, data: msgs });
+  } catch (e) {
+    res.json({ success: false, message: e.message });
+  }
+});
+
 module.exports = router;

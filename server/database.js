@@ -268,6 +268,32 @@ db.exec(`
     created_at INTEGER,
     completed_at INTEGER
   );
+
+  -- 微信 AI 自动回复配置
+  CREATE TABLE IF NOT EXISTS wechat_auto_config (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER DEFAULT 1,
+    target_friends TEXT DEFAULT '[]',   -- 指定用户名单(JSON数组)
+    keywords TEXT DEFAULT '[]',         -- 触发关键词(JSON数组)
+    prompt TEXT DEFAULT '',             -- AI 提示词(可留空用默认)
+    duration TEXT DEFAULT '10min',      -- 监听时长
+    chat_only INTEGER DEFAULT 1,        -- 是否只回私聊
+    enabled INTEGER DEFAULT 0,          -- 开关
+    created_at DATETIME DEFAULT (datetime('now','localtime')),
+    updated_at DATETIME DEFAULT (datetime('now','localtime'))
+  );
+
+  -- 微信 AI 自动回复消息记录
+  CREATE TABLE IF NOT EXISTS wechat_auto_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER DEFAULT 1,
+    friend TEXT,                        -- 消息发送人
+    content TEXT,                       -- 收到的消息
+    reply TEXT,                         -- AI 生成的回复
+    triggered INTEGER DEFAULT 0,        -- 是否命中关键词触发
+    ai_reply INTEGER DEFAULT 0,         -- 回复是否由 AI 生成
+    created_at DATETIME DEFAULT (datetime('now','localtime'))
+  );
 `);
 
 // ========== 地图商户相关表 ==========
