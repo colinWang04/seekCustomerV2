@@ -1,7 +1,4 @@
-<?xml version='1.0' encoding='utf-8'?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">AI获客</string>
-    <string name="title_activity_main">AI获客</string>
-    <string name="package_name">com.seekcustomer.app</string>
-    <string name="custom_url_scheme">com.seekcustomer.app</string>
+    <string name="app_name">寻客</string>
 </resources>

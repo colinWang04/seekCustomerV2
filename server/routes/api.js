@@ -835,6 +835,7 @@ router.post('/xhs/search', async (req, res) => {
 });
 
 // 获取帖子详情（已改为 Playwright xhsScraper.fetchPostDetail）
+// 抓取成功后会把图片下载到本地，解决小红书签名 URL 过期导致图片无法显示的问题
 router.post('/xhs/detail', async (req, res) => {
   const userId = getUserId(req);
   const { post_id } = req.body;
@@ -842,11 +843,88 @@ router.post('/xhs/detail', async (req, res) => {
   try {
     const xhs = require('../services/xhsScraper');
     const detail = await xhs.fetchPostDetail(post_id);
+    // 尝试把新抓取的图片本地化，避免签名 URL 过期
+    try { await localizeXhsImages(post_id, detail); } catch (e) {
+      console.error('[xhs/detail] 图片本地化失败:', e.message);
+    }
     res.json({ code: 200, data: detail });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 });
+
+/**
+ * 把小红书帖子的远程图片下载到本地服务器，并更新数据库 images 为本地 URL。
+ * 小红书 CDN 的签名 URL 会过期（403），本地化后 App/网页可永久加载。
+ */
+async function localizeXhsImages(postId, detail) {
+  const fs = require('fs');
+  const path = require('path');
+  const https = require('https');
+  const http = require('http');
+
+  // 提取图片 URL 列表（兼容字符串 JSON 或数组）
+  let urls = [];
+  const imgs = detail && detail.images;
+  if (Array.isArray(imgs)) urls = imgs.filter(u => typeof u === 'string');
+  else if (typeof imgs === 'string' && imgs.trim().startsWith('[')) {
+    try { urls = JSON.parse(imgs).filter(u => typeof u === 'string'); } catch (e) { urls = []; }
+  }
+  if (urls.length === 0) return;
+
+  const dir = path.join(__dirname, '..', '..', 'public', 'data', 'xhs_images');
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+
+  // 提取 postId 前缀做目录，避免重名覆盖
+  const safeId = String(postId).replace(/[^a-zA-Z0-9]/g, '_').slice(0, 40);
+  const postDir = path.join(dir, safeId);
+  if (!fs.existsSync(postDir)) fs.mkdirSync(postDir, { recursive: true });
+
+  const localUrls = [];
+  for (let i = 0; i < urls.length; i++) {
+    const remoteUrl = urls[i];
+    const ext = (remoteUrl.match(/\.(png|jpg|jpeg|webp|gif)(\?|$)/i) || [])[1] || 'png';
+    const filename = `${i}_${Date.now()}.${ext}`;
+    const filepath = path.join(postDir, filename);
+    try {
+      await downloadRemote(remoteUrl, filepath, http, https);
+      localUrls.push(`/data/xhs_images/${safeId}/${filename}`);
+    } catch (e) {
+      console.log(`[xhs] 图片下载失败 ${i}: ${e.message}`);
+    }
+  }
+
+  if (localUrls.length > 0) {
+    db.prepare('UPDATE xhs_posts SET images = ? WHERE post_id = ?')
+      .run(JSON.stringify(localUrls), postId);
+    console.log(`[xhs] 帖子 ${postId} 图片已本地化: ${localUrls.length} 张`);
+  }
+}
+
+/** 下载远程资源到本地文件（处理重定向） */
+function downloadRemote(remoteUrl, filepath, http, https) {
+  const mod = remoteUrl.startsWith('https') ? https : http;
+  return new Promise((resolve, reject) => {
+    const fs = require('fs');
+    const done = (resp) => {
+      const chunks = [];
+      resp.on('data', c => chunks.push(c));
+      resp.on('end', () => { fs.writeFileSync(filepath, Buffer.concat(chunks)); resolve(); });
+      resp.on('error', reject);
+    };
+    mod.get(remoteUrl, (r) => {
+      if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) {
+        const redirectUrl = r.headers.location;
+        const redirectMod = redirectUrl.startsWith('https') ? https : http;
+        redirectMod.get(redirectUrl, done).on('error', reject);
+      } else if (r.statusCode === 200) {
+        done(r);
+      } else {
+        reject(new Error('HTTP ' + r.statusCode));
+      }
+    }).on('error', reject);
+  });
+}
 
 // 获取帖子评论（已改为 Playwright xhsScraper.fetchComments）
 router.post('/xhs/comments/fetch', async (req, res) => {

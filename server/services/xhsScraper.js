@@ -18,6 +18,72 @@ const getUserId = (user) => {
   return user.user_id || user.id || user.uid || '';
 };
 
+/**
+ * 把一组远程图片下载到本地服务器，返回本地 URL 列表。
+ * 小红书 CDN 签名 URL 会过期（403），本地化后可永久加载。
+ * 与 routes/api.js 中 localizeXhsImages 逻辑一致。
+ */
+const fs = require('fs');
+const path = require('path');
+
+async function downloadToLocal(remoteUrl, filepath) {
+  const mod = remoteUrl.startsWith('https') ? require('https') : require('http');
+  return new Promise((resolve, reject) => {
+    const done = (resp) => {
+      const chunks = [];
+      resp.on('data', c => chunks.push(c));
+      resp.on('end', () => { fs.writeFileSync(filepath, Buffer.concat(chunks)); resolve(); });
+      resp.on('error', reject);
+    };
+    mod.get(remoteUrl, (r) => {
+      if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) {
+        const redirectUrl = r.headers.location;
+        const redirectMod = redirectUrl.startsWith('https') ? require('https') : require('http');
+        redirectMod.get(redirectUrl, done).on('error', reject);
+      } else if (r.statusCode === 200) {
+        done(r);
+      } else {
+        reject(new Error('HTTP ' + r.statusCode));
+      }
+    }).on('error', reject);
+  });
+}
+
+/**
+ * 本地化小红书帖子图片：下载到 public/data/xhs_images/<postId>/ 并返回本地 URL 数组。
+ * 传入 images（JSON 字符串或数组），返回本地 URL 数组（JSON 字符串）。
+ */
+async function localizeImages(postId, images) {
+  let urls = [];
+  if (Array.isArray(images)) urls = images.filter(u => typeof u === 'string');
+  else if (typeof images === 'string' && images.trim().startsWith('[')) {
+    try { urls = JSON.parse(images).filter(u => typeof u === 'string'); } catch (e) { urls = []; }
+  }
+  if (urls.length === 0) return images;
+
+  const dir = path.join(__dirname, '..', '..', 'public', 'data', 'xhs_images');
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  const safeId = String(postId).replace(/[^a-zA-Z0-9]/g, '_').slice(0, 40);
+  const postDir = path.join(dir, safeId);
+  if (!fs.existsSync(postDir)) fs.mkdirSync(postDir, { recursive: true });
+
+  const localUrls = [];
+  for (let i = 0; i < urls.length; i++) {
+    const remoteUrl = urls[i];
+    const ext = (remoteUrl.match(/\.(png|jpg|jpeg|webp|gif)(\?|$)/i) || [])[1] || 'png';
+    const filename = `${i}_${Date.now()}.${ext}`;
+    const filepath = path.join(postDir, filename);
+    try {
+      await downloadToLocal(remoteUrl, filepath);
+      localUrls.push(`/data/xhs_images/${safeId}/${filename}`);
+    } catch (e) {
+      console.log(`[xhs] 图片本地化失败 ${i}: ${e.message}`);
+    }
+  }
+  if (localUrls.length > 0) return JSON.stringify(localUrls);
+  return images;
+}
+
 // 过滤占位图/默认图/表情包
 const PLACEHOLDER_PATTERNS = [
   /image.a307e9c88a/i, /image\.a[0-9a-f]{8,}\./i,    // 默认占位图
@@ -573,6 +639,12 @@ async function searchPosts(keyword, maxResults = 20, userId = 1) {
     const p = toSave[i];
     console.log(`[xhs] 保存 #${i}: post_id=${p.post_id}, author=${p.author}, like=${p.like_count}`);
     try {
+      // 抓取新笔记时自动本地化图片（避免签名 URL 过期）
+      if (p.images && p.images !== '[]') {
+        try {
+          p.images = await localizeImages(p.post_id, p.images);
+        } catch (e) { console.log(`[xhs] #${i} 图片本地化失败: ${e.message}`); }
+      }
       const info = insertPost.run(userId, p.post_id, keyword, p.title, p.desc, p.author, p.author_id, p.avatar,
         p.like_count, p.collect_count, p.comment_count, p.share_count, p.follower_count,
         p.xsec_token || '', p.images, p.video_url, p.post_url, p.tags);
