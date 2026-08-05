@@ -3,6 +3,7 @@ package com.seekcustomer.app.ui.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -56,12 +57,17 @@ fun TemplatesScreen() {
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(templates) { t ->
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth()) {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(t.name ?: (if (t.type == "reply") "回复模板" else "评论模板"), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                    Text(if (t.type == "reply") "回复" else "评论", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
-                                    Spacer(Modifier.width(8.dp))
+                                    InfoChip(if (t.type == "reply") "回复" else "评论", color = MaterialTheme.colorScheme.primary)
+                                    Spacer(Modifier.width(4.dp))
                                     IconButton(onClick = {
                                         scope.launch {
                                             try { RetrofitClient.api().deleteTemplate(t.id); templates = templates.filter { it.id != t.id } } catch (_: Exception) {}

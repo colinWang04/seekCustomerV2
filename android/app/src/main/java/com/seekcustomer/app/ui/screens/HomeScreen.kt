@@ -1,16 +1,24 @@
 package com.seekcustomer.app.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seekcustomer.app.api.RetrofitClient
 import com.seekcustomer.app.data.ApiUtil
 import com.seekcustomer.app.model.Stats
 import com.seekcustomer.app.ui.components.*
+import com.seekcustomer.app.ui.theme.GradientBluePurple
+import com.seekcustomer.app.ui.theme.GradientPurplePink
 
 private data class HomeFeature(
     val title: String,
@@ -55,25 +63,34 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary)) {
-                    Column(modifier = Modifier.padding(20.dp)) {
-                        Text("欢迎使用寻客", color = MaterialTheme.colorScheme.onPrimary, fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Brush.linearGradient(GradientBluePurple))
+                ) {
+                    Column(modifier = Modifier.padding(22.dp)) {
+                        Text("欢迎使用奇宓AI平台", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(6.dp))
-                        Text("抖音/小红书自动化运营助手", color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f), fontSize = 13.sp)
+                        Text("抖音/小红书自动化运营助手", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
+                        Spacer(Modifier.height(14.dp))
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Text("开始你的自动化运营之旅", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+                        }
                     }
                 }
             }
 
             item {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    StatCard("抖音视频", (stats?.totalVideos ?: 0).toString(), Modifier.weight(1f))
-                    StatCard("小红书笔记", (stats?.totalTemplates ?: 0).toString(), Modifier.weight(1f))
+                    StatCard("抖音视频", (stats?.totalVideos ?: 0).toString(), Modifier.weight(1f), icon = "🎬", gradient = GradientBluePurple)
+                    StatCard("小红书笔记", (stats?.totalXhsPosts ?: 0).toString(), Modifier.weight(1f), icon = "📕", gradient = GradientPurplePink)
                 }
             }
             item {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    StatCard("关键词", (stats?.totalKeywords ?: 0).toString(), Modifier.weight(1f))
-                    StatCard("自动任务", (stats?.activeTasks ?: 0).toString(), Modifier.weight(1f))
+                    StatCard("关键词", (stats?.totalKeywords ?: 0).toString(), Modifier.weight(1f), icon = "🔑")
+                    StatCard("自动任务", (stats?.activeTasks ?: 0).toString(), Modifier.weight(1f), icon = "⏰")
                 }
             }
 

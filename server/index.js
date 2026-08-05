@@ -24,7 +24,7 @@ app.use(express.static(path.join(__dirname, '..', 'public')));
 // social-auto-upload Flask 子进程
 let sauProcess = null;
 function startSauServer() {
-  const sauDir = 'D:\\project_workBuddy\\social-auto-upload';
+  const sauDir = config.sauDir;
   sauProcess = spawn('python', ['sau_backend.py'], { cwd: sauDir, stdio: 'pipe' });
   sauProcess.stdout.on('data', d => process.stdout.write('[SAU] ' + d));
   sauProcess.stderr.on('data', d => process.stderr.write('[SAU] ' + d));
@@ -73,7 +73,7 @@ process.on('SIGINT', async () => {
   stopSauServer();
   scheduler.stopAllTasks();
   const browserService = require('./services/browser');
-  await browserService.closeBrowser();
+  await browserService.closeAllBrowsers();
   try { const pp = require('./services/puppeteerBrowser'); await pp.closeBrowser(); } catch (e) {}
   process.exit(0);
 });
@@ -82,7 +82,7 @@ process.on('SIGTERM', async () => {
   stopSauServer();
   scheduler.stopAllTasks();
   const browserService = require('./services/browser');
-  await browserService.closeBrowser();
+  await browserService.closeAllBrowsers();
   try { const pp = require('./services/puppeteerBrowser'); await pp.closeBrowser(); } catch (e) {}
   process.exit(0);
 });

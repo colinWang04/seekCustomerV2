@@ -122,6 +122,8 @@ fun VideosScreen(onPublish: () -> Unit) {
 private fun VideoCard(video: Video) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(modifier = Modifier.padding(12.dp)) {
@@ -163,10 +165,10 @@ private fun VideoCard(video: Video) {
                 Spacer(Modifier.height(4.dp))
                 Text("作者：${video.author ?: "-"}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("👍 ${formatCount(video.likeCount)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("💬 ${formatCount(video.commentCount)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("收藏 ${formatCount(video.collectCount)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    InfoChip("${formatCount(video.likeCount)}", icon = "👍")
+                    InfoChip("${formatCount(video.commentCount)}", icon = "💬")
+                    InfoChip("${formatCount(video.collectCount)}", icon = "⭐")
                 }
             }
         }

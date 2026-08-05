@@ -78,16 +78,31 @@ db.exec(`
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER DEFAULT 1,      -- 所属用户
     name TEXT NOT NULL,
-    type TEXT NOT NULL,           -- scrape, comment, reply, mixed
+    type TEXT NOT NULL,           -- scrape, comment, reply, mixed, monitor_reply
     keyword_ids TEXT,             -- JSON array
     template_id INTEGER,
     schedule TEXT,                -- cron 表达式
     max_executions INTEGER DEFAULT 0,  -- 0 表示不限次数
     interval_minutes INTEGER DEFAULT 0, -- 执行间隔（分钟）
     status TEXT DEFAULT 'active', -- active, paused, completed
+    monitor_platform TEXT,        -- 监控平台 douyin / xiaohongshu（monitor_reply 任务用）
+    monitor_ids TEXT,             -- 监控目标 ID 列表（JSON array，视频或笔记 id）
     created_at DATETIME DEFAULT (datetime('now','localtime')),
     updated_at DATETIME DEFAULT (datetime('now','localtime')),
     FOREIGN KEY (template_id) REFERENCES templates(id) ON DELETE SET NULL
+  );
+
+  -- 评论监控自动回复记录（防重复回复同一评论）
+  CREATE TABLE IF NOT EXISTS monitor_replies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER DEFAULT 1,      -- 所属用户
+    platform TEXT NOT NULL,         -- douyin / xiaohongshu
+    source_id TEXT NOT NULL,        -- 目标视频 id 或笔记 id
+    comment_id TEXT NOT NULL,       -- 已回复的评论 id
+    reply_text TEXT,                -- 回复内容
+    task_id INTEGER,
+    created_at DATETIME DEFAULT (datetime('now','localtime')),
+    UNIQUE (user_id, platform, source_id, comment_id)
   );
 
   -- 任务执行记录
@@ -265,6 +280,7 @@ db.exec(`
     status TEXT DEFAULT 'pending',      -- pending / running / done / failed
     result_url TEXT,
     error TEXT,
+    published_url TEXT,                 -- 发布后的小红书/抖音链接
     created_at INTEGER,
     completed_at INTEGER
   );
@@ -470,6 +486,43 @@ try {
   if (!tmplCols.includes('name')) db.exec("ALTER TABLE templates ADD COLUMN name TEXT DEFAULT ''");
   if (!tmplCols.includes('description')) db.exec("ALTER TABLE templates ADD COLUMN description TEXT DEFAULT ''");
 } catch(e) { console.error('Migration error:', e.message); }
+
+// tasks 表迁移：评论监控自动回复相关字段
+try {
+  const taskCols = db.prepare('PRAGMA table_info(tasks)').all().map(c => c.name);
+  if (!taskCols.includes('monitor_platform')) db.exec("ALTER TABLE tasks ADD COLUMN monitor_platform TEXT DEFAULT ''");
+  if (!taskCols.includes('monitor_ids')) db.exec("ALTER TABLE tasks ADD COLUMN monitor_ids TEXT DEFAULT '[]'");
+} catch(e) { console.error('Migration error (tasks):', e.message); }
+
+// gen_tasks 表迁移：发布链接字段
+try {
+  const gtCols = db.prepare('PRAGMA table_info(gen_tasks)').all().map(c => c.name);
+  if (!gtCols.includes('published_url')) db.exec('ALTER TABLE gen_tasks ADD COLUMN published_url TEXT DEFAULT NULL');
+} catch(e) { console.error('Migration error (gen_tasks):', e.message); }
+
+// generated_posts 表迁移：确保 published_url / published_platform 存在
+try {
+  const gpCols = db.prepare('PRAGMA table_info(generated_posts)').all().map(c => c.name);
+  if (!gpCols.includes('published_url')) db.exec('ALTER TABLE generated_posts ADD COLUMN published_url TEXT DEFAULT NULL');
+  if (!gpCols.includes('published_platform')) db.exec("ALTER TABLE generated_posts ADD COLUMN published_platform TEXT DEFAULT ''");
+} catch(e) { console.error('Migration error (generated_posts):', e.message); }
+
+// 兼容迁移：确保 monitor_replies 表存在（老库首次启动时补建）
+try {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS monitor_replies (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER DEFAULT 1,
+      platform TEXT NOT NULL,
+      source_id TEXT NOT NULL,
+      comment_id TEXT NOT NULL,
+      reply_text TEXT,
+      task_id INTEGER,
+      created_at DATETIME DEFAULT (datetime('now','localtime')),
+      UNIQUE (user_id, platform, source_id, comment_id)
+    )
+  `);
+} catch(e) { console.error('Migration error (monitor_replies):', e.message); }
 
 // ========== 迁移：去重 keywords 表中的重复关键词 ==========
 try {

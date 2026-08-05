@@ -8,6 +8,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seekcustomer.app.api.RetrofitClient
+import com.seekcustomer.app.data.ApiUtil
+import com.seekcustomer.app.model.Keyword
 import com.seekcustomer.app.ui.components.FeatureCard
 import kotlinx.coroutines.launch
 
@@ -20,22 +22,21 @@ fun XhsHomeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showSearchDialog by remember { mutableStateOf(false) }
-    var keyword by remember { mutableStateOf("") }
+    var selectedKeyword by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
     fun submitSearch() {
-        val kw = keyword.trim()
-        if (kw.isEmpty()) return
+        if (selectedKeyword.isBlank()) return
         loading = true
         error = null
         scope.launch {
             try {
-                val resp = RetrofitClient.api().searchXhsNotes(mapOf("keyword" to kw))
+                val resp = RetrofitClient.api().searchXhsNotes(mapOf("keyword" to selectedKeyword))
                 loading = false
                 if (resp.success) {
                     showSearchDialog = false
-                    keyword = ""
+                    selectedKeyword = ""
                     snackbarHostState.showSnackbar(resp.message ?: "已开始抓取，稍后在「小红书笔记列表」中查看结果")
                 } else {
                     error = resp.message ?: "抓取启动失败"
@@ -66,7 +67,7 @@ fun XhsHomeScreen(
                     }
                 }
             }
-            item { FeatureCard("关键词搜索抓取", "输入关键词，抓取小红书笔记到本地", "🔍", onClick = { showSearchDialog = true }) }
+            item { FeatureCard("关键词搜索抓取", "选择关键词，抓取小红书笔记到本地", "🔍", onClick = { showSearchDialog = true }) }
             item { FeatureCard("小红书笔记列表", "查看本地保存的小红书笔记", "📕", onClick = onOpenPosts) }
             item { FeatureCard("小红书笔记发布", "发布 AI 生成笔记到小红书", "📤", onClick = onOpenPublish) }
         }
@@ -76,13 +77,14 @@ fun XhsHomeScreen(
         SearchNoteDialog(
             loading = loading,
             error = error,
-            onKeywordChange = { keyword = it },
+            onKeywordChange = { selectedKeyword = it },
             onDismiss = { if (!loading) { showSearchDialog = false; error = null } },
             onSubmit = ::submitSearch
         )
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SearchNoteDialog(
     loading: Boolean,
@@ -91,20 +93,61 @@ private fun SearchNoteDialog(
     onDismiss: () -> Unit,
     onSubmit: () -> Unit
 ) {
-    var text by remember { mutableStateOf("") }
+    var keywords by remember { mutableStateOf<List<Keyword>>(emptyList()) }
+    var selected by remember { mutableStateOf("") }
+    var expanded by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    // 加载系统已有关键词
+    LaunchedEffect(Unit) {
+        scope.launch {
+            try {
+                val resp = RetrofitClient.api().getKeywords(0)
+                if (resp.success) keywords = ApiUtil.parseList<Keyword>(resp)
+            } catch (_: Exception) {}
+        }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("关键词搜索抓取") },
         text = {
             Column {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = { Text("关键词") },
-                    placeholder = { Text("例如：美妆、美食、旅游") },
-                    singleLine = true,
-                    enabled = !loading
-                )
+                ExposedDropdownMenuBox(
+                    expanded = expanded,
+                    onExpandedChange = { if (!loading) expanded = it }
+                ) {
+                    OutlinedTextField(
+                        value = selected,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("选择关键词") },
+                        placeholder = { Text(if (keywords.isEmpty()) "暂无关键词，请先到「关键词管理」添加" else "请选择关键词") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                        singleLine = true,
+                        enabled = !loading,
+                        modifier = Modifier.fillMaxWidth().menuAnchor()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = expanded,
+                        onDismissRequest = { expanded = false }
+                    ) {
+                        if (keywords.isEmpty()) {
+                            DropdownMenuItem(text = { Text("暂无关键词") }, onClick = { expanded = false })
+                        } else {
+                            keywords.forEach { kw ->
+                                DropdownMenuItem(
+                                    text = { Text(kw.keyword) },
+                                    onClick = {
+                                        selected = kw.keyword
+                                        onKeywordChange(kw.keyword)
+                                        expanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
                 if (error != null) {
                     Spacer(Modifier.height(8.dp))
                     Text(error, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
@@ -119,8 +162,8 @@ private fun SearchNoteDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onKeywordChange(text); onSubmit() },
-                enabled = text.isNotBlank() && !loading
+                onClick = { onKeywordChange(selected); onSubmit() },
+                enabled = selected.isNotBlank() && !loading
             ) { Text(if (loading) "启动中…" else "开始抓取") }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !loading) { Text("取消") } }

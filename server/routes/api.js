@@ -5,6 +5,7 @@ const scraper = require('../services/scraper');
 const interactor = require('../services/interactor');
 const scheduler = require('../services/scheduler');
 const db = require('../database');
+const config = require('../config');
 const userRouter = require('./user');
 
 // ========================================
@@ -20,10 +21,11 @@ function getUserId(req) { return req.currentUser?.id || 1; }
 // 抖音账号管理
 // ========================================
 
-// 登录 - 打开抖音登录页面
+// 登录 - 打开抖音登录页面（按当前用户实例）
 router.post('/auth/login', async (req, res) => {
   try {
-    const result = await browserService.startLogin();
+    const userId = getUserId(req);
+    const result = await browserService.startLogin(userId);
     res.json({ success: true, ...result });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -51,9 +53,9 @@ router.post('/auth/logout', async (req, res) => {
       db.prepare("UPDATE accounts SET cookies = '', status = 'offline', updated_at = datetime('now','localtime') WHERE id = ?").run(existing.id);
       db.prepare("INSERT INTO operation_logs (user_id, type, target, content, status) VALUES (?,?,?,?,?)").run(userId, 'logout', '抖音账号', '已退出登录', 'success');
     }
-    // 关闭浏览器
+    // 关闭当前用户的浏览器实例
     const browserService = require('../services/browser');
-    await browserService.closeBrowser().catch(() => {});
+    await browserService.closeBrowser(userId).catch(() => {});
     res.json({ success: true, message: '抖音已退出登录' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -63,7 +65,8 @@ router.post('/auth/logout', async (req, res) => {
 // 获取当前浏览器 URL
 router.get('/auth/url', async (req, res) => {
   try {
-    const url = await browserService.getCurrentUrl();
+    const userId = getUserId(req);
+    const url = await browserService.getCurrentUrl(userId);
     res.json({ success: true, url });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -328,15 +331,21 @@ router.get('/tasks', (req, res) => {
 
 router.post('/tasks', (req, res) => {
   const userId = getUserId(req);
-  const { name, type, keyword_ids, template_id, schedule, interval_minutes, max_executions, status } = req.body;
+  const { name, type, keyword_ids, template_id, schedule, interval_minutes, max_executions, status, monitor_platform, monitor_ids } = req.body;
   if (!name || !type) return res.status(400).json({ success: false, message: '任务名称和类型不能为空' });
-  if (!Array.isArray(keyword_ids) || keyword_ids.length === 0) {
+
+  // monitor_reply 类型：监控具体视频/笔记，用 monitor_ids 而非 keyword_ids
+  const isMonitor = type === 'monitor_reply';
+  if (!isMonitor && (!Array.isArray(keyword_ids) || keyword_ids.length === 0)) {
     return res.status(400).json({ success: false, message: '请至少关联一个关键词' });
+  }
+  if (isMonitor && (!Array.isArray(monitor_ids) || monitor_ids.length === 0)) {
+    return res.status(400).json({ success: false, message: '请至少添加一个监控目标（视频或笔记）' });
   }
 
   const info = db.prepare(`
-    INSERT INTO tasks (user_id, name, type, keyword_ids, template_id, schedule, interval_minutes, max_executions, status)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO tasks (user_id, name, type, keyword_ids, template_id, schedule, interval_minutes, max_executions, status, monitor_platform, monitor_ids)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     userId,
     name,
@@ -346,7 +355,9 @@ router.post('/tasks', (req, res) => {
     schedule || '',
     interval_minutes || 0,
     max_executions || 0,
-    status || 'active'
+    status || 'active',
+    isMonitor ? (monitor_platform || 'douyin') : '',
+    JSON.stringify(monitor_ids || [])
   );
 
   const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(info.lastInsertRowid);
@@ -361,7 +372,7 @@ router.post('/tasks', (req, res) => {
 
 router.put('/tasks/:id', (req, res) => {
   const userId = getUserId(req);
-  const { name, type, keyword_ids, template_id, schedule, interval_minutes, max_executions, status } = req.body;
+  const { name, type, keyword_ids, template_id, schedule, interval_minutes, max_executions, status, monitor_platform, monitor_ids } = req.body;
   const updates = [];
   const params = [];
 
@@ -369,6 +380,8 @@ router.put('/tasks/:id', (req, res) => {
   if (type !== undefined) { updates.push('type = ?'); params.push(type); }
   if (keyword_ids !== undefined) { updates.push('keyword_ids = ?'); params.push(JSON.stringify(keyword_ids)); }
   if (template_id !== undefined) { updates.push('template_id = ?'); params.push(template_id); }
+  if (monitor_platform !== undefined) { updates.push('monitor_platform = ?'); params.push(monitor_platform); }
+  if (monitor_ids !== undefined) { updates.push('monitor_ids = ?'); params.push(JSON.stringify(monitor_ids)); }
   if (schedule !== undefined) { updates.push('schedule = ?'); params.push(schedule); }
   if (interval_minutes !== undefined) { updates.push('interval_minutes = ?'); params.push(interval_minutes); }
   if (max_executions !== undefined) { updates.push('max_executions = ?'); params.push(max_executions); }
@@ -534,6 +547,7 @@ router.get('/stats', (req, res) => {
     totalAccounts: db.prepare('SELECT COUNT(*) as c FROM accounts WHERE user_id = ?').get(userId).c,
     totalKeywords: db.prepare('SELECT COUNT(*) as c FROM keywords WHERE user_id = ?').get(userId).c,
     totalVideos: db.prepare('SELECT COUNT(*) as c FROM videos WHERE user_id = ?').get(userId).c,
+    totalXhsPosts: db.prepare('SELECT COUNT(*) as c FROM xhs_posts WHERE user_id = ?').get(userId).c,
     totalTemplates: db.prepare('SELECT COUNT(*) as c FROM templates WHERE user_id = ?').get(userId).c,
     totalTasks: db.prepare('SELECT COUNT(*) as c FROM tasks WHERE user_id = ?').get(userId).c,
     activeTasks: db.prepare("SELECT COUNT(*) as c FROM tasks WHERE status = 'active' AND user_id = ?").get(userId).c,
@@ -602,7 +616,7 @@ router.get('/comments', (req, res) => {
 // 抖音 & 小红书 账号管理（统一走 social-auto-upload）
 // ========================================
 const { spawn } = require('child_process');
-const SAU_DIR = 'D:\\project_workBuddy\\social-auto-upload';
+const SAU_DIR = config.sauDir;
 
 // 获取当前用户关联的 SAU 账号列表（仅返回当前用户已显式关联的账号，
 // 不做"自动关联"，防止其他用户的账号被共享/泄露）
@@ -842,7 +856,7 @@ router.post('/xhs/detail', async (req, res) => {
   if (!post_id) return res.status(400).json({ success: false, message: '需要帖子ID' });
   try {
     const xhs = require('../services/xhsScraper');
-    const detail = await xhs.fetchPostDetail(post_id);
+    const detail = await xhs.fetchPostDetail(post_id, userId);
     // 尝试把新抓取的图片本地化，避免签名 URL 过期
     try { await localizeXhsImages(post_id, detail); } catch (e) {
       console.error('[xhs/detail] 图片本地化失败:', e.message);
@@ -933,7 +947,7 @@ router.post('/xhs/comments/fetch', async (req, res) => {
   if (!post_id) return res.status(400).json({ success: false, message: '需要帖子ID' });
   try {
     const xhs = require('../services/xhsScraper');
-    const comments = await xhs.fetchComments(post_id);
+    const comments = await xhs.fetchComments(post_id, userId);
     res.json({ code: 200, success: true, data: { comments }, count: comments.length });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -1494,6 +1508,17 @@ router.post('/gen/publish/:id', async (req, res) => {
     if (pubResult.code === 200) {
       const pubUrl = pubResult.data?.url || pubResult.data?.share_url || '';
       db.prepare("UPDATE generated_posts SET status='published', published_url=?, published_platform='xiaohongshu', updated_at=datetime('now','localtime') WHERE id=? AND user_id=?").run(pubUrl, post.id, getUserId(req));
+      // 同步写入 gen_tasks，AI 创作「生成任务」中可查看小红书发布记录及链接
+      try {
+        const userId = getUserId(req);
+        const now = Date.now();
+        const genTaskId = `xhs_${post.id}`;
+        db.prepare(`INSERT INTO gen_tasks (id, user_id, type, prompt, status, result_url, error, published_url, created_at, completed_at)
+          VALUES (?, ?, 'xiaohongshu', ?, 'done', '', NULL, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET published_url=excluded.published_url, status='done', completed_at=excluded.completed_at`)
+          .run(genTaskId, userId, post.title || post.content || '小红书笔记', pubUrl, now, now);
+        console.log('[publish] 已同步小红书发布记录到生成任务:', pubUrl);
+      } catch (e) { console.warn('[publish] 同步小红书发布记录失败:', e.message); }
     }
     res.json({
       success: pubResult.code === 200,
@@ -1611,6 +1636,21 @@ router.post('/gen/publish-douyin/:taskId', async (req, res) => {
         VALUES (?, ?, ?, ?, 'douyin', 'douyin', ?, 'published', datetime('now','localtime'), datetime('now','localtime'))`)
         .run(userId, title, desc, '', pubUrl);
       console.log('[publish-douyin] 已写入发布中心:', pubUrl);
+      // 回写生成任务，AI 创作「生成任务」中可查看发布链接
+      try {
+        cloudGen.markPublished(req.params.taskId, userId, pubUrl);
+        console.log('[publish-douyin] 已回写生成任务发布链接:', pubUrl);
+      } catch (e) { console.warn('[publish-douyin] 回写生成任务失败:', e.message); }
+      // 保险：直接更新数据库（即使任务不在内存 Map 也能持久化发布链接）
+      try {
+        const db2 = require('../database');
+        const upd = db2.prepare("UPDATE gen_tasks SET published_url=?, status='done', completed_at=? WHERE id=? AND user_id=?").run(pubUrl, Date.now(), String(req.params.taskId), userId);
+        if (upd.changes === 0) {
+          // 不存在则插入一条（兼容：视频任务可能未持久化）
+          db2.prepare(`INSERT INTO gen_tasks (id, user_id, type, prompt, status, result_url, error, published_url, created_at, completed_at)
+            VALUES (?, ?, 'video', '', 'done', '', NULL, ?, ?, ?)`).run(String(req.params.taskId), userId, pubUrl, Date.now(), Date.now());
+        }
+      } catch (e) { console.warn('[publish-douyin] 数据库回写发布链接失败:', e.message); }
     }
 
     db.prepare("INSERT INTO operation_logs (user_id, type, target, content, status, message) VALUES (?,?,?,?,?,?)")
@@ -1848,6 +1888,16 @@ router.post('/puppeteer/douyin/logout', async (req, res) => {
   }
 });
 
+// 抖音登录二维码刷新（无头远程扫码：二维码会过期/刷新，前端轮询期间定时拉取）
+router.get('/puppeteer/douyin/qr', async (req, res) => {
+  try {
+    const result = await pwAccount.pwDouyinQr(getUserId(req));
+    res.json({ success: true, ...result });
+  } catch (error) {
+    res.status(500).json({ success: false, qrImage: null, message: error.message });
+  }
+});
+
 // 小红书登录 - 打开浏览器
 router.post('/puppeteer/xiaohongshu/login', async (req, res) => {
   try {
@@ -1856,6 +1906,16 @@ router.post('/puppeteer/xiaohongshu/login', async (req, res) => {
   } catch (error) {
     console.error('[pwAccount] 小红书登录异常:', error);
     res.status(500).json({ success: false, message: error.stack || error.message });
+  }
+});
+
+// 小红书登录二维码刷新（无头远程扫码）
+router.get('/puppeteer/xiaohongshu/qr', async (req, res) => {
+  try {
+    const result = await pwAccount.pwXiaohongshuQr(getUserId(req));
+    res.json({ success: true, ...result });
+  } catch (error) {
+    res.status(500).json({ success: false, qrImage: null, message: error.message });
   }
 });
 
@@ -1881,11 +1941,12 @@ router.post('/puppeteer/xiaohongshu/logout', async (req, res) => {
   }
 });
 
-// 浏览器状态（是否启动，Playwright）
+// 浏览器状态（是否启动，Playwright）——按当前用户检查其浏览器实例
 router.get('/puppeteer/status', async (req, res) => {
   try {
+    const userId = getUserId(req);
     const pwBrowser = require('../services/browser');
-    const ctx = pwBrowser.getContext();
+    const ctx = pwBrowser.getContext(userId);
     let browserRunning = false;
     if (ctx) {
       try {

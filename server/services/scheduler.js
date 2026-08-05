@@ -3,6 +3,7 @@ const db = require('../database');
 const browserService = require('./browser');
 const scraper = require('./scraper');
 const interactor = require('./interactor');
+const commentMonitor = require('./commentMonitor');
 
 // 存储活跃的定时任务
 const activeJobs = new Map();
@@ -15,7 +16,7 @@ const activeJobs = new Map();
 async function ensureLoggedIn(userId = 1) {
   // 先尝试用 checkLogin 检查当前页面 cookies
   try {
-    const page = await browserService.getMainPage();
+    const page = await browserService.getMainPage(null, userId);
     const cookies = await page.cookies();
     const hasSession = cookies.some(c =>
       c.name.includes('sessionid') || c.name.includes('sid') || c.name === 'passport_csrf_token'
@@ -218,6 +219,9 @@ async function executeTask(task) {
       case 'comment':
       case 'mixed':
         result = await executeCommentTask(task);
+        break;
+      case 'monitor_reply':
+        result = await commentMonitor.executeMonitorReply(task);
         break;
       default:
         throw new Error(`未知任务类型: ${task.type}`);

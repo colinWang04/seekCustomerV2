@@ -101,6 +101,8 @@ data class Task(
     @SerializedName("max_executions") val maxExecutions: Int? = null,
     @SerializedName("interval_minutes") val intervalMinutes: Int? = null,
     @SerializedName("status") val status: String? = null,
+    @SerializedName("monitor_platform") val monitorPlatform: String? = null,
+    @SerializedName("monitor_ids") val monitorIds: String? = null,
     @SerializedName("created_at") val createdAt: String? = null,
     @SerializedName("template_content") val templateContent: String? = null
 )
@@ -151,7 +153,8 @@ data class GenTask(
     @SerializedName("prompt") val prompt: String? = null,
     @SerializedName("status") val status: String? = null,
     @SerializedName("resultUrl") val resultUrl: String? = null,
-    @SerializedName("error") val error: String? = null
+    @SerializedName("error") val error: String? = null,
+    @SerializedName("publishedUrl") val publishedUrl: String? = null
 )
 
 // ============ 发布结果 ============
@@ -167,6 +170,7 @@ data class Stats(
     @SerializedName("totalAccounts") val totalAccounts: Int = 0,
     @SerializedName("totalKeywords") val totalKeywords: Int = 0,
     @SerializedName("totalVideos") val totalVideos: Int = 0,
+    @SerializedName("totalXhsPosts") val totalXhsPosts: Int = 0,
     @SerializedName("totalTemplates") val totalTemplates: Int = 0,
     @SerializedName("totalTasks") val totalTasks: Int = 0,
     @SerializedName("activeTasks") val activeTasks: Int = 0,

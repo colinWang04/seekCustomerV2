@@ -57,7 +57,7 @@ function parseCommentsFromJson(rawText) {
  * @returns {Array} 评论列表
  */
 async function fetchComments(videoUrl, videoId, userId = 1) {
-  const page = await browserService.getMainPage();
+  const page = await browserService.getMainPage(null, userId);
   let allComments = [];
 
   try {

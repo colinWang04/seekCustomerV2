@@ -12,15 +12,16 @@ let isProcessing = false;
 // ==================== 数据库持久化（刷新/重启后任务仍在） ====================
 function upsertTask(task) {
   try {
-    db.prepare(`INSERT INTO gen_tasks (id, user_id, type, prompt, status, result_url, error, created_at, completed_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    db.prepare(`INSERT INTO gen_tasks (id, user_id, type, prompt, status, result_url, error, published_url, created_at, completed_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         status=excluded.status,
         result_url=excluded.result_url,
         error=excluded.error,
+        published_url=excluded.published_url,
         completed_at=excluded.completed_at`)
       .run(task.id, task.userId || 1, task.type, task.prompt || '',
-        task.status, task.resultUrl || '', task.error || null,
+        task.status, task.resultUrl || '', task.error || null, task.publishedUrl || null,
         task.createdAt || Date.now(), task.completedAt || null);
   } catch (e) {
     console.error('[cloudGen] 持久化任务失败:', e.message);
@@ -37,6 +38,7 @@ function loadTasksFromDb() {
         userId: r.user_id || 1, status: r.status,
         createdAt: r.created_at || Date.now(), completedAt: r.completed_at || null,
         resultUrl: r.result_url || null, error: r.error || null,
+        publishedUrl: r.published_url || null,
       });
     }
     if (rows.length > 0) console.log(`[cloudGen] 已从数据库加载 ${rows.length} 个历史任务`);
@@ -60,7 +62,7 @@ function getQueueStatus(userId) {
         id, type: task.type, prompt: task.prompt.substring(0, 60),
         status: task.status, createdAt: task.createdAt,
         completedAt: task.completedAt, resultUrl: task.resultUrl || null,
-        error: task.error || null,
+        error: task.error || null, publishedUrl: task.publishedUrl || null,
       });
     }
   }
@@ -183,7 +185,7 @@ async function submitTask(type, prompt, options = {}) {
     id: taskId, type, prompt, options,
     userId: options.userId || 1,   // 任务归属用户
     status: 'pending', createdAt: Date.now(), completedAt: null,
-    resultUrl: null, error: null,
+    resultUrl: null, error: null, publishedUrl: null,
   };
   tasks.set(taskId, task);
   upsertTask(task);   // 持久化到数据库
@@ -238,8 +240,22 @@ function getTask(taskId, userId) {
     id: task.id, type: task.type, prompt: task.prompt.substring(0, 100),
     status: task.status, createdAt: task.createdAt,
     completedAt: task.completedAt, resultUrl: task.resultUrl || null,
-    error: task.error || null,
+    error: task.error || null, publishedUrl: task.publishedUrl || null,
   };
+}
+
+/**
+ * 标记任务已发布并保存发布链接（抖音/小红书）
+ * @returns {boolean} 是否成功
+ */
+function markPublished(taskId, userId, url) {
+  const task = tasks.get(taskId);
+  if (!task) return false;
+  if (userId && task.userId !== userId) return false;
+  task.publishedUrl = url || '';
+  upsertTask(task);   // 持久化到数据库
+  console.log(`[cloudGen] 任务 ${taskId} 已标记发布: ${url}`);
+  return true;
 }
 
 /**
@@ -267,4 +283,4 @@ function getLatestImage(userId) {
 // 启动时从数据库加载历史任务，刷新/重启后任务队列不丢失
 loadTasksFromDb();
 
-module.exports = { saveCredentials, submitTask, getTask, getQueueStatus, getLatestImage };
+module.exports = { saveCredentials, submitTask, getTask, getQueueStatus, getLatestImage, markPublished };

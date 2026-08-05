@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SeekCustomer V2 — AI 获客平台</title>
+  <title>奇宓AI平台</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.2/font/bootstrap-icons.css" rel="stylesheet">
   <link rel="manifest" href="/manifest.json">
@@ -216,7 +216,7 @@
       box-shadow: 0 0 0 3px var(--accent-glow); color: var(--text);
     }
     .form-control::placeholder { color: var(--text-muted); }
-    .form-select { background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%2394a3b8' stroke-width='1.5' d='m2 5 6 6 6-6'/%3e%3c/svg%3e"); }
+    .form-select { background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%2394a3b8' stroke-width='1.5' d='m2 5 6 6 6-6'/%3e%3c/svg%3e"); background-repeat: no-repeat; background-position: right 14px center; background-size: 16px 12px; padding-right: 40px; }
     .form-label { font-size: 12px; font-weight: 600; color: var(--text2); margin-bottom: 6px; text-transform: uppercase; letter-spacing: .5px; }
 
     /* ======== Badges ======== */
@@ -609,8 +609,8 @@
     <!-- Logo -->
     <div class="login-logo">
       <div class="login-logo-icon">🔍</div>
-      <div class="login-logo-text">SeekCustomer</div>
-      <div class="login-logo-sub">AI 智能获客平台</div>
+      <div class="login-logo-text">奇宓AI平台</div>
+      <div class="login-logo-sub">AI 智能运营平台</div>
     </div>
 
     <!-- Tab: 登录 / 注册 -->
@@ -666,7 +666,7 @@
   <div class="sidebar-brand">
     <div class="logo-icon">🔍</div>
     <div>
-      <div class="logo-text">SeekCustomer</div>
+      <div class="logo-text">奇宓AI平台</div>
       <div class="logo-ver">V2</div>
     </div>
     <div style="margin-left:auto;display:flex;align-items:center;gap:4px;">
@@ -754,6 +754,11 @@
         <div class="stat-label">抓取视频</div>
       </div></div>
       <div class="col-md-3 col-6"><div class="stat-card">
+        <div class="stat-icon" style="background:rgba(236,72,153,0.1);color:#ec4899"><i class="bi bi-book"></i></div>
+        <div class="stat-value" id="statXhsPosts">0</div>
+        <div class="stat-label">小红书笔记</div>
+      </div></div>
+      <div class="col-md-3 col-6"><div class="stat-card">
         <div class="stat-icon" style="background:rgba(245,158,11,0.1);color:var(--warning)"><i class="bi bi-clock-history"></i></div>
         <div class="stat-value" id="statTasks">0</div>
         <div class="stat-label">活跃任务</div>
@@ -836,6 +841,10 @@
               <button class="btn btn-accent btn-sm" id="puppeteerDyLoginBtn" onclick="puppeteerLogin('douyin')"><i class="bi bi-box-arrow-in-right me-1"></i> 登录抖音</button>
               <button class="btn btn-outline-danger btn-sm" id="puppeteerDyLogoutBtn" onclick="puppeteerLogout('douyin')" style="display:none"><i class="bi bi-box-arrow-left me-1"></i> 退出</button>
             </div>
+            <div class="mt-2 text-center" id="puppeteerDyQrWrap" style="display:none">
+              <img id="puppeteerDyQr" alt="抖音登录二维码" onclick="puppeteerZoomQr(this)" style="max-width:260px;width:100%;cursor:zoom-in;border:1px solid var(--border);border-radius:6px;background:#fff;padding:8px" />
+              <div style="font-size:11px;color:var(--text-muted);margin-top:4px">请用抖音 App 扫码登录（点击二维码可放大，若出现新二维码请再次扫码）</div>
+            </div>
           </div>
         </div>
         <div class="col-md-6">
@@ -847,6 +856,10 @@
             <div class="d-flex gap-2">
               <button class="btn btn-accent btn-sm" id="puppeteerXhsLoginBtn" onclick="puppeteerLogin('xiaohongshu')"><i class="bi bi-box-arrow-in-right me-1"></i> 登录小红书</button>
               <button class="btn btn-outline-danger btn-sm" id="puppeteerXhsLogoutBtn" onclick="puppeteerLogout('xiaohongshu')" style="display:none"><i class="bi bi-box-arrow-left me-1"></i> 退出</button>
+            </div>
+            <div class="mt-2 text-center" id="puppeteerXhsQrWrap" style="display:none">
+              <img id="puppeteerXhsQr" alt="小红书登录二维码" onclick="puppeteerZoomQr(this)" style="max-width:260px;width:100%;cursor:zoom-in;border:1px solid var(--border);border-radius:6px;background:#fff;padding:8px" />
+              <div style="font-size:11px;color:var(--text-muted);margin-top:4px">请用小红书 App 扫码登录（点击二维码可放大，若出现新二维码请再次扫码）</div>
             </div>
           </div>
         </div>
@@ -1348,20 +1361,44 @@
       <div>
         <label class="form-label">任务类型</label>
         <div class="type-pills" id="taskTypePills">
-          <label class="type-pill"><input type="radio" name="taskTypeRadio" value="scrape"><i class="bi bi-search"></i>抓取视频</label>
-          <label class="type-pill"><input type="radio" name="taskTypeRadio" value="comment"><i class="bi bi-chat-dots"></i>自动评论</label>
-          <label class="type-pill"><input type="radio" name="taskTypeRadio" value="mixed"><i class="bi bi-lightning-charge"></i>抓取 + 评论</label>
+          <label class="type-pill"><input type="radio" name="taskTypeRadio" value="scrape" onchange="syncTaskTypePills('scrape')"><i class="bi bi-search"></i>抓取视频</label>
+          <label class="type-pill"><input type="radio" name="taskTypeRadio" value="comment" onchange="syncTaskTypePills('comment')"><i class="bi bi-chat-dots"></i>自动评论</label>
+          <label class="type-pill"><input type="radio" name="taskTypeRadio" value="mixed" onchange="syncTaskTypePills('mixed')"><i class="bi bi-lightning-charge"></i>抓取 + 评论</label>
+          <label class="type-pill"><input type="radio" name="taskTypeRadio" value="monitor_reply" onchange="syncTaskTypePills('monitor_reply')"><i class="bi bi-broadcast"></i>监控回复</label>
         </div>
         <select class="form-select d-none" id="taskTypeInput">
           <option value="scrape">抓取视频</option>
           <option value="comment">自动评论</option>
           <option value="mixed">抓取 + 评论</option>
+          <option value="monitor_reply">监控回复</option>
         </select>
       </div>
     </div>
 
+    <!-- 监控目标（仅 monitor_reply 任务使用） -->
+    <div class="form-section" id="taskMonitorSection" style="display:none">
+      <div class="form-section-title">
+        <i class="bi bi-broadcast"></i>监控目标
+        <span class="kw-count" id="taskMonitorCount">0</span>
+        <span style="margin-left:auto;font-size:11px;color:var(--text-muted);text-transform:none;letter-spacing:0;font-weight:400;">点 × 移除；下方输入目标 ID 后回车添加</span>
+      </div>
+      <div id="taskMonitorTags" class="keyword-tags-container">
+        <span class="keyword-empty"><i class="bi bi-info-circle"></i>暂无监控目标，请从下方添加</span>
+      </div>
+      <div class="keyword-input-row" style="margin-top:8px">
+        <select class="form-select" id="taskMonitorPlatform" style="max-width:140px">
+          <option value="douyin">抖音</option>
+          <option value="xiaohongshu">小红书</option>
+        </select>
+        <input type="text" class="form-control" id="taskNewMonitorIdInput" placeholder="粘贴抖音/小红书视频链接或输入 ID，回车添加…" onkeydown="if(event.key==='Enter'){event.preventDefault();addTaskMonitor();}">
+        <button class="btn btn-accent" onclick="addTaskMonitor()"><i class="bi bi-plus-lg me-1"></i>添加</button>
+      </div>
+      <input type="hidden" id="taskMonitorData" value='[]'>
+      <div class="form-hint" style="margin-top:6px">支持：抖音视频链接 <code>https://www.douyin.com/video/xxxx</code>、小红书笔记链接 <code>https://www.xiaohongshu.com/explore/xxxx</code>，粘贴后自动识别平台并提取 ID。</div>
+    </div>
+
     <!-- 关联关键词 -->
-    <div class="form-section">
+    <div class="form-section" id="taskKeywordSection">
       <div class="form-section-title">
         <i class="bi bi-tag"></i>关联关键词
         <span class="kw-count" id="taskKeywordCount">0</span>
@@ -1382,7 +1419,7 @@
     <div class="form-section">
       <div class="form-section-title"><i class="bi bi-chat-quote"></i>评论模板</div>
       <select class="form-select" id="taskTemplateInput"><option value="">不使用模板（使用默认评论）</option></select>
-      <div class="form-hint">仅评论类任务生效。选中的模板内容将作为自动评论/回复话术。</div>
+      <div class="form-hint" id="taskTemplateHint">仅评论类任务生效。选中的模板内容将作为自动评论/回复话术。</div>
     </div>
 
     <!-- 调度配置 -->
@@ -1682,6 +1719,7 @@ async function loadStats() {
       document.getElementById('statAccounts').textContent = r.data.totalAccounts;
       document.getElementById('statKeywords').textContent = r.data.totalKeywords;
       document.getElementById('statVideos').textContent = r.data.totalVideos;
+      document.getElementById('statXhsPosts').textContent = r.data.totalXhsPosts;
       document.getElementById('statTasks').textContent = r.data.activeTasks;
 
       const logsDiv = document.getElementById('recentLogs');
@@ -2201,6 +2239,82 @@ function syncTaskTypePills(value) {
   radios.forEach(r => { r.checked = (r.value === value); });
   const sel = document.getElementById('taskTypeInput');
   if (sel) sel.value = value;
+  // 切换关联关键词 / 监控目标 区域显示
+  const kwSection = document.getElementById('taskKeywordSection');
+  const monSection = document.getElementById('taskMonitorSection');
+  const templateSection = document.querySelector('.form-section:has(#taskTemplateInput)');
+  const monitorHint = document.getElementById('taskTemplateHint');
+  if (value === 'monitor_reply') {
+    if (kwSection) kwSection.style.display = 'none';
+    if (monSection) monSection.style.display = '';
+    // 监控回复任务必须选模板
+    if (monitorHint) monitorHint.innerHTML = '<i class="bi bi-info-circle"></i> 监控回复任务必须选择回复模板。';
+  } else {
+    if (kwSection) kwSection.style.display = '';
+    if (monSection) monSection.style.display = 'none';
+    if (monitorHint) monitorHint.innerHTML = '仅评论类任务生效。选中的模板内容将作为自动评论/回复话术。';
+  }
+}
+
+// 监控目标列表（[{id, platform}])
+let currentTaskMonitors = [];
+
+/** 从抖音/小红书链接或纯 ID 中提取监控目标 { id, platform } */
+function extractMonitorTarget(raw, selectedPlatform) {
+  const text = (raw || '').trim();
+  if (!text) return null;
+  // 抖音链接
+  let m = text.match(/douyin\.com\/video\/(\d+)/);
+  if (m) return { id: m[1], platform: 'douyin' };
+  // 小红书链接（explore / 或 /discovery/item）
+  m = text.match(/xiaohongshu\.com\/(?:explore|discovery\/item)\/([a-zA-Z0-9]+)/);
+  if (m) return { id: m[1], platform: 'xiaohongshu' };
+  // 纯 ID：按选中平台
+  const clean = text.replace(/[^\w\-]/g, '');
+  if (!clean) return null;
+  return { id: clean, platform: selectedPlatform };
+}
+
+/** 添加监控目标（支持粘贴抖音/小红书链接或直接输入 ID） */
+function addTaskMonitor() {
+  const input = document.getElementById('taskNewMonitorIdInput');
+  const platform = document.getElementById('taskMonitorPlatform').value;
+  const target = extractMonitorTarget(input.value, platform);
+  if (!target) { showToast('无法识别的目标，请粘贴抖音/小红书链接或输入 ID', 'warning'); return; }
+  if (currentTaskMonitors.some(m => m.id === target.id && m.platform === target.platform)) {
+    showToast('该目标已在监控列表中', 'warning');
+    return;
+  }
+  currentTaskMonitors.push(target);
+  input.value = '';
+  renderTaskMonitorTags();
+  // 切换到该目标的平台
+  document.getElementById('taskMonitorPlatform').value = target.platform;
+}
+
+/** 移除监控目标 */
+function removeTaskMonitor(idx) {
+  currentTaskMonitors.splice(idx, 1);
+  renderTaskMonitorTags();
+}
+
+/** 渲染监控目标 tag */
+function renderTaskMonitorTags() {
+  const box = document.getElementById('taskMonitorTags');
+  const count = document.getElementById('taskMonitorCount');
+  if (!box) return;
+  if (currentTaskMonitors.length === 0) {
+    box.innerHTML = '<span class="keyword-empty"><i class="bi bi-info-circle"></i>暂无监控目标，请从下方添加</span>';
+  } else {
+    box.innerHTML = currentTaskMonitors.map((m, i) =>
+      '<span class="keyword-tag">' + escHtml((m.platform === 'xiaohongshu' ? '小红书' : '抖音') + ': ' + m.id) +
+      '<button type="button" class="kw-remove" onclick="removeTaskMonitor(' + i + ')">×</button></span>'
+    ).join('');
+  }
+  if (count) count.textContent = currentTaskMonitors.length;
+  // 同步到 hidden input
+  const hidden = document.getElementById('taskMonitorData');
+  if (hidden) hidden.value = JSON.stringify(currentTaskMonitors);
 }
 
 // ============ 平台防封号规则 ============
@@ -2235,7 +2349,9 @@ function showAddTaskModal() {
   document.getElementById('taskMaxExecInput').value = '';
   document.getElementById('editTaskId').value = '';
   currentTaskKeywords = [];
+  currentTaskMonitors = [];
   renderTaskKeywordTags();
+  renderTaskMonitorTags();
   loadTaskKeywords(); // 预热 datalist
   document.getElementById('taskTemplateInput').innerHTML = '<option value="">加载中...</option>';
   loadPlatformRules();
@@ -2303,6 +2419,16 @@ async function editTask(id) {
       .map(k => ({ id: k.id, keyword: k.keyword }));
     renderTaskKeywordTags();
 
+    // 2.5 监控目标（仅 monitor_reply 任务有）
+    const savedMonitorIds = (() => { try { return JSON.parse(task.monitor_ids || '[]'); } catch (e) { return []; } })();
+    const monitorPlatform = task.monitor_platform || 'douyin';
+    currentTaskMonitors = (Array.isArray(savedMonitorIds) ? savedMonitorIds : []).map(id => ({ id: String(id), platform: monitorPlatform }));
+    renderTaskMonitorTags();
+    if (currentTaskMonitors.length > 0) {
+      const sel = document.getElementById('taskMonitorPlatform');
+      if (sel) sel.value = monitorPlatform;
+    }
+
     // 3. 加载模板下拉框，并标记已选
     await loadTaskTemplates();
     if (task.template_id) {
@@ -2354,13 +2480,28 @@ async function saveTask() {
   const type = document.getElementById('taskTypeInput').value;
   // 二次去重：清除历史脏数据导致的重复 ID
   const keywordIds = [...new Set(JSON.parse(document.getElementById('taskKeywordsData').value || '[]'))];
+  // 监控目标 [{id, platform}]，按平台分组得到 monitor_ids + monitor_platform
+  const monitors = currentTaskMonitors || [];
+  let monitorPlatform = '';
+  let monitorIds = [];
+  if (type === 'monitor_reply') {
+    if (monitors.length > 0) {
+      monitorPlatform = monitors[0].platform;
+      // 同一平台内的 ID 列表
+      monitorIds = monitors.filter(m => m.platform === monitorPlatform).map(m => m.id);
+    }
+  }
   const templateId = document.getElementById('taskTemplateInput').value;
   const schedule = document.getElementById('taskScheduleInput').value.trim();
   const intervalMinutes = parseInt(document.getElementById('taskIntervalInput').value) || 0;
   const maxExecutions = parseInt(document.getElementById('taskMaxExecInput').value) || 0;
   const editId = document.getElementById('editTaskId').value;
   if (!name) { showError('请输入任务名称'); return; }
-  if (keywordIds.length === 0) {
+  // monitor_reply 类型：要求必须有监控目标 + 回复模板
+  if (type === 'monitor_reply') {
+    if (monitors.length === 0) { showError('请至少添加一个监控目标（视频/笔记 ID）'); return; }
+    if (!templateId) { showError('监控回复任务必须选择回复模板'); return; }
+  } else if (keywordIds.length === 0) {
     showError(type === 'comment' || type === 'mixed' ? '请至少关联一个关键词' : '请关联关键词');
     return;
   }
@@ -2369,6 +2510,10 @@ async function saveTask() {
   try {
     let r;
     const payload = { name, type, keyword_ids: keywordIds, template_id: templateId || null, schedule, interval_minutes: intervalMinutes, max_executions: maxExecutions };
+    if (type === 'monitor_reply') {
+      payload.monitor_platform = monitorPlatform;
+      payload.monitor_ids = monitorIds;
+    }
     if (editId) { r = await apiPut('/tasks/' + editId, payload); } else { r = await apiPost('/tasks', payload); }
     if (r.success) {
       bootstrap.Modal.getInstance(document.getElementById('taskModal')).hide();
@@ -3199,23 +3344,36 @@ async function xhsLogout() {
 let _puppeteerDyPolling = false;
 let _puppeteerXhsPolling = false;
 
-/** 打开 Puppeteer 浏览器登录指定平台 */
+/** 点击二维码放大查看（全屏遮罩 + 大图） */
+function puppeteerZoomQr(img) {
+  if (!img || !img.src) return;
+  let mask = document.getElementById('qrZoomMask');
+  if (!mask) {
+    mask = document.createElement('div');
+    mask.id = 'qrZoomMask';
+    mask.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:99999;display:flex;align-items:center;justify-content:center;flex-direction:column;cursor:pointer;';
+    mask.innerHTML = '<img id="qrZoomImg" style="max-width:90vw;max-height:80vh;border-radius:8px;background:#fff;padding:12px" /><div style="color:#fff;margin-top:12px;font-size:14px">点击任意处关闭</div>';
+    mask.addEventListener('click', () => mask.style.display = 'none');
+    document.body.appendChild(mask);
+  }
+  document.getElementById('qrZoomImg').src = img.src;
+  mask.style.display = 'flex';
+}
+
+/** 打开 Puppeteer 浏览器登录指定平台（无头远程扫码：登录页截图下发显示 + 轮询 status + 定时刷新二维码） */
 async function puppeteerLogin(platform) {
   const label = platform === 'douyin' ? '抖音' : '小红书';
   const btn = document.getElementById(platform === 'douyin' ? 'puppeteerDyLoginBtn' : 'puppeteerXhsLoginBtn');
   const statusEl = document.getElementById(platform === 'douyin' ? 'puppeteerDyStatus' : 'puppeteerXhsStatus');
+  const qrWrap = document.getElementById(platform === 'douyin' ? 'puppeteerDyQrWrap' : 'puppeteerXhsQrWrap');
+  const qrImg = document.getElementById(platform === 'douyin' ? 'puppeteerDyQr' : 'puppeteerXhsQr');
 
   if (btn.disabled) { showToast('登录已在执行中，请稍候...', 'warning'); return; }
   btn.disabled = true;
   btn.innerHTML = '<i class="bi bi-arrow-repeat rotating-icon me-1"></i> 打开浏览器...';
+  if (qrWrap) qrWrap.style.display = 'none';
 
   try {
-    // 先检查 Puppeteer 浏览器是否启动
-    const browserStatus = await apiGet('/puppeteer/status');
-    if (!browserStatus.browserRunning) {
-      showToast('正在启动 Puppeteer 浏览器...', 'info');
-    }
-
     const r = await apiPost(`/puppeteer/${platform}/login`);
     if (r.success) {
       if (r.loggedIn) {
@@ -3228,38 +3386,76 @@ async function puppeteerLogin(platform) {
         return;
       }
 
-      showToast(`请在打开的 Puppeteer 浏览器中完成${label}登录`, 'info');
-      statusEl.innerHTML = '<span class="status-dot" style="background:var(--warning)"></span> <span style="color:var(--warning);font-size:12px">等待扫码登录...</span>';
+      // 显示登录页截图（含二维码）
+      if (qrImg && r.qrImage) {
+        qrImg.src = r.qrImage;
+        if (qrWrap) qrWrap.style.display = '';
+      }
+      statusEl.innerHTML = '<span class="status-dot" style="background:var(--warning)"></span> <span style="color:var(--warning);font-size:12px">扫码后请在手机 App 上点击确认登录...</span>';
+      showToast(`扫码后请在手机${label} App 上点击"确认登录"`, 'info');
 
-      // 开始轮询登录状态
+      // 开始轮询登录状态 + 频繁刷新二维码（二维码会过期/刷新，新设备登录可能有二次扫码确认）
       const pollingFlag = platform === 'douyin' ? '_puppeteerDyPolling' : '_puppeteerXhsPolling';
       window[pollingFlag] = true;
       let attempts = 0;
+      let lastQrSrc = qrImg ? qrImg.src : '';
+
+      // 登录成功处理（停止轮询、切换"已登录"状态、显示退出按钮）
+      const finishLogin = (nickname) => {
+        clearInterval(iv);
+        window[pollingFlag] = false;
+        if (qrWrap) qrWrap.style.display = 'none';
+        statusEl.innerHTML = `<span class="status-dot online"></span> <strong>${escHtml(nickname || label)}</strong> <span style="color:var(--success);font-size:12px">已登录</span>`;
+        showToast(`${label}登录成功！`, 'success');
+        btn.style.display = 'none';
+        document.getElementById(platform === 'douyin' ? 'puppeteerDyLogoutBtn' : 'puppeteerXhsLogoutBtn').style.display = '';
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-box-arrow-in-right me-1"></i> 登录' + label;
+      };
+
+      const refreshQr = async (silent) => {
+        try {
+          const q = await apiGet(`/puppeteer/${platform}/qr`);
+          // 后端检测到已登录（二维码刷新时识别到登录态）→ 直接完成登录，避免把首页截图误当新二维码
+          if (q && q.loggedIn) {
+            finishLogin(q.nickname);
+            return;
+          }
+          if (q && q.qrImage && qrImg) {
+            // 二维码图片发生变化（后端弹出了新的二维码，如二次确认）→ 提示用户再次扫码
+            if (!silent && lastQrSrc && q.qrImage !== lastQrSrc) {
+              statusEl.innerHTML = '<span class="status-dot" style="background:var(--warning)"></span> <span style="color:var(--warning);font-size:12px">检测到新的二维码，请再次扫码确认登录...</span>';
+              showToast('检测到新的确认二维码，请用 App 再次扫码', 'warning');
+            }
+            qrImg.src = q.qrImage;
+            lastQrSrc = q.qrImage;
+            if (qrWrap) qrWrap.style.display = '';
+          }
+        } catch(e) { /* 二维码刷新失败忽略 */ }
+      };
 
       const iv = setInterval(async () => {
         attempts++;
         try {
           const s = await apiGet(`/puppeteer/${platform}/status`);
           if (s.loggedIn) {
+            finishLogin(s.nickname);
+            return;
+          }
+          // 每次轮询都刷新二维码（3 秒一次），确保二次确认二维码尽快显示；
+          // 同时 refreshQr 内部会识别已登录（后端已登录时 /qr 返回 loggedIn）
+          await refreshQr(false);
+          if (attempts > 60) {
             clearInterval(iv);
             window[pollingFlag] = false;
-            const nickname = s.nickname || label;
-            statusEl.innerHTML = `<span class="status-dot online"></span> <strong>${escHtml(nickname)}</strong> <span style="color:var(--success);font-size:12px">已登录</span>`;
-            showToast(`${label}登录成功！`, 'success');
-            btn.style.display = 'none';
-            document.getElementById(platform === 'douyin' ? 'puppeteerDyLogoutBtn' : 'puppeteerXhsLogoutBtn').style.display = '';
-            btn.disabled = false;
-            btn.innerHTML = '<i class="bi bi-box-arrow-in-right me-1"></i> 登录' + label;
-          } else if (attempts > 60) {
-            clearInterval(iv);
-            window[pollingFlag] = false;
+            if (qrWrap) qrWrap.style.display = 'none';
             statusEl.innerHTML = '<span class="status-dot offline"></span> <span style="color:var(--danger);font-size:12px">登录超时</span>';
             showToast('登录超时，请重试', 'error');
             btn.disabled = false;
             btn.innerHTML = '<i class="bi bi-box-arrow-in-right me-1"></i> 登录' + label;
           }
         } catch(e) { /* retry */ }
-      }, 5000);
+      }, 3000);
     } else {
       showToast(r.message || '登录失败', 'error');
       btn.disabled = false;
@@ -3283,6 +3479,9 @@ async function puppeteerLogout(platform) {
       showToast(`${label}(Puppeteer)已退出登录`, 'success');
       const statusEl = document.getElementById(platform === 'douyin' ? 'puppeteerDyStatus' : 'puppeteerXhsStatus');
       statusEl.innerHTML = '<span class="status-dot offline"></span> 未登录';
+
+      const qrWrap = document.getElementById(platform === 'douyin' ? 'puppeteerDyQrWrap' : 'puppeteerXhsQrWrap');
+      if (qrWrap) qrWrap.style.display = 'none';
 
       document.getElementById(platform === 'douyin' ? 'puppeteerDyLoginBtn' : 'puppeteerXhsLoginBtn').style.display = '';
       document.getElementById(platform === 'douyin' ? 'puppeteerDyLogoutBtn' : 'puppeteerXhsLogoutBtn').style.display = 'none';
@@ -3568,15 +3767,21 @@ async function refreshGenQueue() {
       const sb = { 'pending':'<span class="badge badge-accent">排队中</span>', 'running':'<span class="badge badge-info"><span class="spinner-border spinner-border-sm me-1"></span>生成中</span>', 'done':'<span class="badge badge-success">已完成</span>', 'failed':'<span class="badge badge-danger">失败</span>' }[t.status] || '<span class="badge badge-accent">'+t.status+'</span>';
       const ti = t.type === 'image' ? '<i class="bi bi-image" style="color:var(--accent)"></i>' : '<i class="bi bi-film" style="color:var(--accent2)"></i>';
       let actions = '';
+      // 已发布：显示发布链接
+      if (t.publishedUrl) {
+        actions += '<a href="' + escHtml(t.publishedUrl) + '" target="_blank" class="btn-icon" title="打开已发布链接" style="color:var(--accent)"><i class="bi bi-box-arrow-up-right"></i></a>';
+      }
       if (t.status === 'done' && t.resultUrl) {
-        actions = '<button class="btn-icon" onclick="showGenResult(\'' + t.id + '\')" title="查看"><i class="bi bi-eye"></i></button> <a href="' + escHtml(t.resultUrl) + '" target="_blank" download="ai_' + t.type + '_' + t.id + '.' + (t.type==='image'?'png':'mp4') + '" class="btn-icon" title="下载"><i class="bi bi-download"></i></a>';
+        actions += '<button class="btn-icon" onclick="showGenResult(\'' + t.id + '\')" title="查看"><i class="bi bi-eye"></i></button> <a href="' + escHtml(t.resultUrl) + '" target="_blank" download="ai_' + t.type + '_' + t.id + '.' + (t.type==='image'?'png':'mp4') + '" class="btn-icon" title="下载"><i class="bi bi-download"></i></a>';
         // 视频任务增加"发布到抖音"按钮
         if (t.type === 'video') actions += ' <button class="btn-icon" onclick="publishDouyin(\'' + t.id + '\', this)" title="发布到抖音" style="color:#69f0ae;border-color:rgba(105,240,174,0.3)"><i class="bi bi-camera-video-fill"></i></button>';
       }
       else if (t.status === 'failed' && t.error) actions = '<small style="color:var(--danger)">' + escHtml(t.error).substring(0, 50) + '</small>';
+      // 已发布提示文字
+      const pubTag = t.publishedUrl ? '<span style="color:var(--accent);font-size:11px"><i class="bi bi-check-circle"></i> 已发布</span>' : '';
       return '<div class="d-flex align-items-center gap-2 p-2" style="border-bottom:1px solid var(--border)">' + ti +
         '<small style="color:var(--text-muted);min-width:70px">' + new Date(t.createdAt).toLocaleTimeString() + '</small>' +
-        '<span class="flex-grow-1" style="font-size:13px;">' + escHtml(t.prompt || '').substring(0, 80) + '</span>' + sb +
+        '<span class="flex-grow-1" style="font-size:13px;">' + escHtml(t.prompt || '').substring(0, 80) + '</span>' + pubTag + sb +
         '<div class="d-flex gap-1">' + actions + '</div></div>';
     }).join('');
   } catch(e) {}

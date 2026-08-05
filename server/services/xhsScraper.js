@@ -412,10 +412,10 @@ async function xhsCheckLogin() {
 async function searchPosts(keyword, maxResults = 20, userId = 1) {
   // 与抖音 scraper 一致：先关闭 Puppeteer 释放共享 userDataDir lockfile，再启动 Playwright
   try { await require('./puppeteerBrowser').closeBrowser(); } catch (e) { /* ignore */ }
-  await browserService.resetBrowser();
+  await browserService.resetBrowser(userId);
   await browserService.sleep(500);
-  // 只恢复小红书会话（避免 restoreSession 先导航到抖音，且保证 Playwright 有小红书登录态）
-  const page = await browserService.getMainPage('xiaohongshu');
+  // 只恢复当前用户小红书会话（避免 restoreSession 先导航到抖音，且保证 Playwright 有小红书登录态）
+  const page = await browserService.getMainPage('xiaohongshu', userId);
   const allPosts = [];
 
   const searchUrl = `${config.xiaohongshu.searchUrl}${encodeURIComponent(keyword)}`;
@@ -663,13 +663,15 @@ async function searchPosts(keyword, maxResults = 20, userId = 1) {
 /**
  * 获取帖子详情（包括完整图文、描述等）
  * 在浏览器中通过 fetch 直接调用小红书 API 获取
+ * @param {string} postId
+ * @param {number} userId - 系统用户ID（浏览器实例隔离）
  */
-async function fetchPostDetail(postId) {
+async function fetchPostDetail(postId, userId = 1) {
   // 与 searchPosts 一致：先关闭 Puppeteer 释放共享 userDataDir，再启动 Playwright
   try { await require('./puppeteerBrowser').closeBrowser(); } catch (e) { /* ignore */ }
-  await browserService.resetBrowser();
+  await browserService.resetBrowser(userId);
   await browserService.sleep(500);
-  const page = await browserService.getMainPage('xiaohongshu');
+  const page = await browserService.getMainPage('xiaohongshu', userId);
   const existing = db.prepare('SELECT xsec_token FROM xhs_posts WHERE post_id = ?').get(postId);
   const xsecToken = existing?.xsec_token || '';
   const postUrl = xsecToken
@@ -923,13 +925,15 @@ async function fetchPostDetail(postId) {
 
 /**
  * 提取帖子评论
+ * @param {string} postId
+ * @param {number} userId - 系统用户ID（浏览器实例隔离）
  */
-async function fetchComments(postId) {
+async function fetchComments(postId, userId = 1) {
   // 与 searchPosts 一致：先关闭 Puppeteer 释放共享 userDataDir，再启动 Playwright
   try { await require('./puppeteerBrowser').closeBrowser(); } catch (e) { /* ignore */ }
-  await browserService.resetBrowser();
+  await browserService.resetBrowser(userId);
   await browserService.sleep(500);
-  const page = await browserService.getMainPage('xiaohongshu');
+  const page = await browserService.getMainPage('xiaohongshu', userId);
   const postUrl = `https://www.xiaohongshu.com/explore/${postId}`;
   const allComments = [];
 
@@ -1019,9 +1023,9 @@ async function commentOnPost(postId, content, userId = 1) {
     // 与抖音评论一致：先关闭 Puppeteer 释放共享 userDataDir，再启动 Playwright
     const puppeteerBrowser = require('./puppeteerBrowser');
     try { await puppeteerBrowser.closeBrowser(); } catch (e) { /* ignore */ }
-    await browserService.resetBrowser();
+    await browserService.resetBrowser(userId);
     await browserService.sleep(500);
-    page = await browserService.getMainPage('xiaohongshu');
+    page = await browserService.getMainPage('xiaohongshu', userId);
 
     const existing = db.prepare('SELECT xsec_token FROM xhs_posts WHERE post_id = ?').get(postId);
     const xsecToken = existing?.xsec_token || '';
@@ -1257,9 +1261,9 @@ async function replyToComment(postId, content, commentId = null, userId = 1) {
     // 与评论一致：先关闭 Puppeteer 释放共享 userDataDir，再启动 Playwright
     const puppeteerBrowser = require('./puppeteerBrowser');
     try { await puppeteerBrowser.closeBrowser(); } catch (e) { /* ignore */ }
-    await browserService.resetBrowser();
+    await browserService.resetBrowser(userId);
     await browserService.sleep(500);
-    page = await browserService.getMainPage('xiaohongshu');
+    page = await browserService.getMainPage('xiaohongshu', userId);
 
     const existing = db.prepare('SELECT xsec_token FROM xhs_posts WHERE post_id = ?').get(postId);
     const xsecToken = existing?.xsec_token || '';

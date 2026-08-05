@@ -1,17 +1,25 @@
 package com.seekcustomer.app.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import coil.compose.AsyncImage
 import com.seekcustomer.app.api.RetrofitClient
 import com.seekcustomer.app.data.ApiUtil
+import com.seekcustomer.app.data.ImageDownloader
 import com.seekcustomer.app.model.GenTask
 import com.seekcustomer.app.ui.components.*
 import kotlinx.coroutines.delay
@@ -28,6 +36,8 @@ fun AICreateScreen() {
     var postKeywords by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     var resultMsg by remember { mutableStateOf<String?>(null) }
+    var previewUrl by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
     var showCred by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -169,17 +179,83 @@ fun AICreateScreen() {
                     Text("暂无生成任务", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     queue.forEach { task ->
+                        val done = task.status == "done" && !task.resultUrl.isNullOrBlank()
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                when (task.type) { "image" -> "🖼️"; "video" -> "🎬"; else -> "📄" },
+                                when (task.type) { "image" -> "🖼️"; "video" -> "🎬"; "xiaohongshu" -> "📕"; else -> "📄" },
                                 fontSize = 16.sp
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(task.prompt ?: task.id, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
                             StatusBadge(task.status)
+                        }
+                        // 已发布：显示发布链接
+                        if (!task.publishedUrl.isNullOrBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("🔗 ", fontSize = 12.sp)
+                                Text(
+                                    "已发布：${task.publishedUrl}",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.weight(1f).clickable {
+                                        try {
+                                            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(task.publishedUrl))
+                                            context.startActivity(intent)
+                                        } catch (_: Exception) { resultMsg = "无法打开链接" }
+                                    }
+                                )
+                            }
+                        }
+                        // 图片生成完成：显示图片 + 预览/下载
+                        if (done && task.type == "image") {
+                            Spacer(Modifier.height(6.dp))
+                            AsyncImage(
+                                model = task.resultUrl,
+                                contentDescription = "生成的图片",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(150.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { previewUrl = task.resultUrl }
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { previewUrl = task.resultUrl },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("预览") }
+                                Button(
+                                    onClick = { scope.launch { resultMsg = if (ImageDownloader.download(context, task.resultUrl!!)) "图片已保存到相册" else "下载失败" } },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("下载") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 图片预览大图弹窗
+        previewUrl?.let { url ->
+            Dialog(onDismissRequest = { previewUrl = null }) {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        AsyncImage(
+                            model = url,
+                            contentDescription = "预览图",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxWidth().height(400.dp)
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = { previewUrl = null }) { Text("关闭") }
+                            Spacer(Modifier.width(8.dp))
+                            Button(onClick = { scope.launch { resultMsg = if (ImageDownloader.download(context, url)) "图片已保存到相册" else "下载失败" } }) { Text("下载") }
                         }
                     }
                 }

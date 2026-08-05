@@ -26,17 +26,33 @@ const lastLsCollect = { douyin: 0, xiaohongshu: 0 };
 function killStaleChrome() {
   return new Promise(resolve => {
     const dirName = 'chrome-user-data-puppeteer';
-    const psScript = `
+    // Windows：通过临时 .ps1 文件执行，避免 PowerShell 引号嵌套转义问题
+    if (config.isWindows) {
+      const psScript = `
 Get-CimInstance Win32_Process |
   Where-Object { $_.Name -eq 'chrome.exe' -and $_.CommandLine -like '*${dirName}*' } |
   ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 `;
-    const psFile = path.join(os.tmpdir(), '_kill_stale_chrome.ps1');
+      const psFile = path.join(os.tmpdir(), '_kill_stale_chrome.ps1');
+      try {
+        fs.writeFileSync(psFile, psScript, 'utf8');
+        exec(`powershell -NoProfile -ExecutionPolicy Bypass -File "${psFile}"`, { timeout: 8000 }, (err) => {
+          try { fs.unlinkSync(psFile); } catch (e) {}
+          if (!err) console.log('[puppeteerBrowser] 已清理占用 user-data-dir 的残留 Chrome 进程');
+          resolve();
+        });
+      } catch (e) {
+        resolve();
+      }
+      return;
+    }
+    // Linux/macOS：用 pkill 匹配 user-data-dir 关键字，杀掉残留 Chromium/Chrome 进程
     try {
-      fs.writeFileSync(psFile, psScript, 'utf8');
-      exec(`powershell -NoProfile -ExecutionPolicy Bypass -File "${psFile}"`, { timeout: 8000 }, (err) => {
-        try { fs.unlinkSync(psFile); } catch (e) {}
-        if (!err) console.log('[puppeteerBrowser] 已清理占用 user-data-dir 的残留 Chrome 进程');
+      exec(`pkill -f ${dirName}`, { timeout: 8000 }, (err) => {
+        // pkill 返回 1 表示没有匹配进程，属正常
+        if (!err || (err && err.code === 1)) {
+          console.log('[puppeteerBrowser] 已清理占用 user-data-dir 的残留 Chrome 进程');
+        }
         resolve();
       });
     } catch (e) {

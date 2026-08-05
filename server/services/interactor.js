@@ -294,10 +294,10 @@ async function commentOnVideo(videoUrl, content, userId = 1) {
     // 先关闭 Puppeteer 浏览器（与 Playwright 共享 userDataDir chrome-user-data-puppeteer，
     // 避免 lockfile 冲突；Puppeteer 持久化的登录态可被 Playwright 复用）
     try { await puppeteerBrowser.closeBrowser(); } catch (e) { /* ignore */ }
-    // 关闭旧 Playwright 会话，下次 getMainPage 会用同一 userDataDir 重新创建
-    await browserService.resetBrowser();
+    // 关闭旧 Playwright 会话，下次 getMainPage 会用当前用户的实例重建
+    await browserService.resetBrowser(userId);
     await browserService.sleep(500);
-    page = await browserService.getMainPage();
+    page = await browserService.getMainPage(null, userId);
 
     // 安全导航到视频页面
     const finalUrl = await safeNavigate(page, videoUrl);
@@ -497,8 +497,8 @@ async function commentOnVideo(videoUrl, content, userId = 1) {
     db.prepare('INSERT INTO operation_logs (user_id, type, target, content, status, message) VALUES (?, ?, ?, ?, ?, ?)')
       .run(userId, 'comment', videoUrl, '评论异常', 'failed', error.message);
   } finally {
-    // 评论完成，关闭 Playwright 释放 userDataDir 给 Puppeteer 复用
-    try { await browserService.closeBrowser(); } catch (e) { /* ignore */ }
+    // 评论完成，关闭当前用户的 Playwright 实例
+    try { await browserService.closeBrowser(userId); } catch (e) { /* ignore */ }
   }
   return result;
 }
@@ -513,10 +513,10 @@ async function replyToComment(videoUrl, content, commentId = null, userId = 1) {
   try {
     // 先关闭 Puppeteer 浏览器释放 userDataDir（与 Playwright 共享 chrome-user-data-puppeteer）
     try { await puppeteerBrowser.closeBrowser(); } catch (e) { /* ignore */ }
-    // 关闭旧 Playwright 会话，下次 getMainPage 会用同一 userDataDir 重新创建
-    await browserService.resetBrowser();
+    // 关闭旧 Playwright 会话，下次 getMainPage 会用当前用户的实例重建
+    await browserService.resetBrowser(userId);
     await browserService.sleep(500);
-    page = await browserService.getMainPage();
+    page = await browserService.getMainPage(null, userId);
     const finalUrl = await safeNavigate(page, videoUrl);
     console.log(`[interactor] 已到达视频页回复: ${finalUrl.substring(0, 80)}`);
 
@@ -627,8 +627,8 @@ async function replyToComment(videoUrl, content, commentId = null, userId = 1) {
     db.prepare('INSERT INTO operation_logs (user_id, type, target, content, status, message) VALUES (?, ?, ?, ?, ?, ?)')
       .run(userId, 'reply', videoUrl, '回复异常', 'failed', error.message);
   } finally {
-    // 回复完成，关闭 Playwright 释放 userDataDir 给 Puppeteer 复用
-    try { await browserService.closeBrowser(); } catch (e) { /* ignore */ }
+    // 回复完成，关闭当前用户的 Playwright 实例
+    try { await browserService.closeBrowser(userId); } catch (e) { /* ignore */ }
   }
   return result;
 }

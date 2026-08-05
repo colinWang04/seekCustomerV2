@@ -1,6 +1,8 @@
 package com.seekcustomer.app.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Audiotrack
@@ -11,8 +13,10 @@ import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.*
@@ -49,10 +53,10 @@ fun MainScreen(onLogout: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = {
-                    var title by remember { mutableStateOf("寻客") }
+                    var title by remember { mutableStateOf("奇宓AI平台") }
                     LaunchedEffect(currentRoute) {
                         title = when (currentRoute) {
-                            "home" -> "寻客 · 首页"
+                            "home" -> "奇宓AI平台 · 首页"
                             "douyin" -> "抖音运营"
                             "xhs" -> "小红书运营"
                             "operations" -> "运营中心"
@@ -70,7 +74,7 @@ fun MainScreen(onLogout: () -> Unit) {
                             "settings" -> "设置"
                             "gen_image" -> "生成图片"
                             "gen_video" -> "生成视频"
-                            else -> "寻客"
+                            else -> "奇宓AI平台"
                         }
                     }
                     Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -87,7 +91,10 @@ fun MainScreen(onLogout: () -> Unit) {
         bottomBar = {
             val currentDestination = backStackEntry?.destination
 
-            NavigationBar {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 3.dp
+            ) {
                 bottomItems.forEach { item ->
                     val selected = currentDestination?.hierarchy?.any { it.route == item.route } == true
                     NavigationBarItem(
@@ -101,7 +108,18 @@ fun MainScreen(onLogout: () -> Unit) {
                                 restoreState = true
                             }
                         },
-                        icon = { Icon(item.icon, contentDescription = item.label) },
+                        icon = {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .then(
+                                        if (selected) Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                                        else Modifier.padding(0.dp)
+                                    )
+                            ) {
+                                Icon(item.icon, contentDescription = item.label)
+                            }
+                        },
                         label = { Text(item.label) }
                     )
                 }

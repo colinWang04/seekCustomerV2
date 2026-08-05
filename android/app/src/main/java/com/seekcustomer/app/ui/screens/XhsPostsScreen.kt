@@ -103,6 +103,8 @@ private fun XhsPostCard(post: XhsPost, onRefresh: () -> Unit) {
     val images = parseJsonList(post.images)
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -140,12 +142,13 @@ private fun XhsPostCard(post: XhsPost, onRefresh: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("作者：${post.author ?: "-"}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                Text("👍 ${formatCount(post.likeCount)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("💬 ${formatCount(post.commentCount)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                InfoChip("${formatCount(post.likeCount)}", icon = "👍")
+                Spacer(Modifier.width(4.dp))
+                InfoChip("${formatCount(post.commentCount)}", icon = "💬")
             }
             if (!post.keyword.isNullOrBlank()) {
                 Spacer(Modifier.height(6.dp))
-                Text("关键词：${post.keyword}", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                InfoChip("关键词：${post.keyword}", color = MaterialTheme.colorScheme.primary)
             }
             Spacer(Modifier.height(6.dp))
             // 刷新图片（重新抓取，更新已过期的 URL）

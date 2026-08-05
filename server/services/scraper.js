@@ -204,12 +204,12 @@ async function extractCardDisplayInfo(page) {
 async function searchAndScrape(keyword, options = {}) {
   const { sortType = 'general', maxResults = 20, userId = 1 } = options;
 
-  // 与评论保持一致：先关闭 Puppeteer 浏览器释放共享 userDataDir lockfile，
-  // 再用 Playwright 复用同一 profile（Puppeteer 持久化的登录态可复用）
+  // 阶段二：浏览器实例按用户隔离。先关闭 Puppeteer（兼容旧调用，释放旧目录锁），
+  // 再用 Playwright 启动"当前用户"的实例（userId=1 沿用旧目录，登录态可复用）
   try { await puppeteerBrowser.closeBrowser(); } catch (e) { /* ignore */ }
-  await browserService.resetBrowser();
+  await browserService.resetBrowser(userId);
   await browserService.sleep(500);
-  const page = await browserService.getMainPage();
+  const page = await browserService.getMainPage(null, userId);
   const results = [];
   let keywordRecord = null;
 
@@ -369,15 +369,17 @@ async function searchAndScrape(keyword, options = {}) {
     await browserService.sleep(2000);
     console.log(`[scraper] 保存 ${apiResults.length} 条...`);
     if (apiResults.length > 0) {
+      // 必须带 user_id（归属当前发起抓取的用户），否则 videos 落到默认 user_id=1，
+      // 导致多用户下前端按当前用户查询不到（数据隔离 bug）
       const insertVideo = db.prepare(`
-        INSERT OR IGNORE INTO videos (keyword_id, video_id, title, author, author_id, avatar, cover_url, like_count, comment_count, share_count, collect_count, video_url)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT OR IGNORE INTO videos (user_id, keyword_id, video_id, title, author, author_id, avatar, cover_url, like_count, comment_count, share_count, collect_count, video_url)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       let saved = 0;
       for (const apiItem of apiResults) {
         try {
           insertVideo.run(
-            keywordRecord.id, apiItem.id, apiItem.title, apiItem.author, apiItem.author_id, apiItem.avatar,
+            userId, keywordRecord.id, apiItem.id, apiItem.title, apiItem.author, apiItem.author_id, apiItem.avatar,
             apiItem.cover_url, apiItem.like_count, apiItem.comment_count, apiItem.share_count, apiItem.collect_count,
             `https://www.douyin.com/video/${apiItem.id}`
           );
